@@ -1,0 +1,47 @@
+# CalendarPoll configuration. Copy to calendar-poll.yaml and adjust.
+
+# How often to poll the Calendar database.
+poll_interval: 60s
+
+# Path to the macOS Calendar SQLite database.
+# Leave empty to auto-detect:
+#   ~/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb
+#   ~/Library/Calendars/Calendar.sqlitedb
+database_path: ""
+
+# Where the last-poll checksum state is persisted.
+# Leave empty to use ~/Library/Application Support/calendarpoll/state.json
+state_path: ""
+
+# Optional window limiting which events are tracked, based on the event's
+# stored start date. 0 means "track everything" (recommended so recurring
+# masters with old start dates are still included).
+lookback: 0s
+lookahead: 0s
+
+# Restrict to / skip calendars by exact title. Empty include list means all.
+include_calendars: []
+exclude_calendars: []
+
+# What to publish:
+#   changes = one detailed event per change (default)
+#   stats   = only per-calendar counts of added/updated/removed
+emit_mode: changes
+
+# Emit on stdout (detailed events in "changes" mode, one summary line in "stats").
+emit_stdout: true
+
+# The first poll establishes a baseline and emits nothing unless this is true.
+emit_on_first_poll: false
+
+# Emit "removed" events for items that disappeared since the last poll.
+include_removed: true
+
+# Optional HTTP webhook. Each poll that has changes POSTs a JSON batch.
+webhook_url: ""
+webhook_timeout: 10s
+webhook_headers: {}
+#  Authorization: "Bearer <token>"
+
+# debug | info | warn | error
+log_level: info

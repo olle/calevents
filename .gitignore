@@ -1,0 +1,6 @@
+/calendarpoll
+/bin/
+/dist/
+*.test
+calendar-poll.yaml
+state.json
