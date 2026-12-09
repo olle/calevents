@@ -1,26 +1,44 @@
 BINARY  := bin/calevents
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
+COMPOSE ?= docker compose
 
-.PHONY: build run demo test fmt vet clean
+.DEFAULT_GOAL := help
+.PHONY: help build run demo up down demo-amqp test fmt vet clean
 
-build:
+help: ## Show available targets
+	@echo "Usage: make <target>"
+	@echo
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
+
+build: ## Build the calevents binary
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/calevents
 
-run: build
+run: build ## Build and run with the local config
 	./$(BINARY)
 
-demo: build
+demo: build ## Detect changes against a copy of your real Calendar DB
 	./scripts/demo.sh
 
-test:
+up: ## Start RabbitMQ in Docker for trying the AMQP bridge
+	$(COMPOSE) up -d --wait
+	@echo "RabbitMQ is up. Management UI: http://localhost:15672 (guest/guest)"
+
+down: ## Stop and remove the RabbitMQ container (volume is kept)
+	$(COMPOSE) down
+
+demo-amqp: build up ## Publish and read back a change via RabbitMQ (self-contained)
+	./scripts/demo-amqp.sh
+
+test: ## Run the test suite
 	go test ./...
 
-fmt:
+fmt: ## Format Go sources
 	gofmt -w .
 
-vet:
+vet: ## Run go vet
 	go vet ./...
 
-clean:
+clean: ## Remove build artifacts
 	rm -rf bin

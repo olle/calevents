@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/rabbitmq/amqp091-go v1.17.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )

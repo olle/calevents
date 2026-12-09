@@ -33,6 +33,13 @@ type Config struct {
 	WebhookURL       string
 	WebhookTimeout   time.Duration
 	WebhookHeaders   map[string]string
+	AMQPURL          string
+	AMQPExchange     string
+	AMQPRoutingKey   string
+	AMQPQueue        string
+	AMQPDeclareQueue bool
+	AMQPQueueDurable bool
+	AMQPPersistent   bool
 	LogLevel         string
 }
 
@@ -75,6 +82,13 @@ type fileConfig struct {
 	WebhookURL       *string           `yaml:"webhook_url"`
 	WebhookTimeout   *Duration         `yaml:"webhook_timeout"`
 	WebhookHeaders   map[string]string `yaml:"webhook_headers"`
+	AMQPURL          *string           `yaml:"amqp_url"`
+	AMQPExchange     *string           `yaml:"amqp_exchange"`
+	AMQPRoutingKey   *string           `yaml:"amqp_routing_key"`
+	AMQPQueue        *string           `yaml:"amqp_queue"`
+	AMQPDeclareQueue *bool             `yaml:"amqp_declare_queue"`
+	AMQPQueueDurable *bool             `yaml:"amqp_queue_durable"`
+	AMQPPersistent   *bool             `yaml:"amqp_persistent"`
 	LogLevel         *string           `yaml:"log_level"`
 }
 
@@ -108,16 +122,20 @@ func Load(path string) (*Config, error) {
 
 func defaults() *Config {
 	return &Config{
-		PollInterval:   30 * time.Second,
-		DatabasePath:   detectDatabase(),
-		StatePath:      defaultStatePath(),
-		EmitMode:       "changes",
-		EmitStdout:     true,
-		IncludeRemoved: true,
-		Watch:          true,
-		WatchDebounce:  250 * time.Millisecond,
-		WebhookTimeout: 10 * time.Second,
-		LogLevel:       "info",
+		PollInterval:     30 * time.Second,
+		DatabasePath:     detectDatabase(),
+		StatePath:        defaultStatePath(),
+		EmitMode:         "changes",
+		EmitStdout:       true,
+		IncludeRemoved:   true,
+		Watch:            true,
+		WatchDebounce:    250 * time.Millisecond,
+		WebhookTimeout:   10 * time.Second,
+		AMQPQueue:        "calevents",
+		AMQPDeclareQueue: true,
+		AMQPQueueDurable: true,
+		AMQPPersistent:   true,
+		LogLevel:         "info",
 	}
 }
 
@@ -164,6 +182,27 @@ func apply(cfg *Config, fc *fileConfig) {
 		cfg.WebhookTimeout = time.Duration(*fc.WebhookTimeout)
 	}
 	cfg.WebhookHeaders = fc.WebhookHeaders
+	if fc.AMQPURL != nil {
+		cfg.AMQPURL = *fc.AMQPURL
+	}
+	if fc.AMQPExchange != nil {
+		cfg.AMQPExchange = *fc.AMQPExchange
+	}
+	if fc.AMQPRoutingKey != nil {
+		cfg.AMQPRoutingKey = *fc.AMQPRoutingKey
+	}
+	if fc.AMQPQueue != nil {
+		cfg.AMQPQueue = *fc.AMQPQueue
+	}
+	if fc.AMQPDeclareQueue != nil {
+		cfg.AMQPDeclareQueue = *fc.AMQPDeclareQueue
+	}
+	if fc.AMQPQueueDurable != nil {
+		cfg.AMQPQueueDurable = *fc.AMQPQueueDurable
+	}
+	if fc.AMQPPersistent != nil {
+		cfg.AMQPPersistent = *fc.AMQPPersistent
+	}
 	if fc.LogLevel != nil {
 		cfg.LogLevel = *fc.LogLevel
 	}
@@ -189,6 +228,24 @@ func finalize(cfg *Config) (*Config, error) {
 		u, err := url.Parse(cfg.WebhookURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, fmt.Errorf("webhook_url must be a valid http(s) URL, got %q", cfg.WebhookURL)
+		}
+	}
+	if cfg.AMQPURL != "" {
+		u, err := url.Parse(cfg.AMQPURL)
+		if err != nil || (u.Scheme != "amqp" && u.Scheme != "amqps") || u.Host == "" {
+			return nil, fmt.Errorf("amqp_url must be a valid amqp(s) URL, got %q", cfg.AMQPURL)
+		}
+		cfg.AMQPQueue = strings.TrimSpace(cfg.AMQPQueue)
+		if cfg.AMQPQueue == "" {
+			return nil, errors.New("amqp_queue must not be empty when amqp_url is set")
+		}
+		cfg.AMQPExchange = strings.TrimSpace(cfg.AMQPExchange)
+		cfg.AMQPRoutingKey = strings.TrimSpace(cfg.AMQPRoutingKey)
+		if cfg.AMQPExchange == "" && cfg.AMQPRoutingKey != "" && cfg.AMQPRoutingKey != cfg.AMQPQueue {
+			return nil, fmt.Errorf(
+				"amqp_routing_key only applies to a custom amqp_exchange; the default exchange routes by amqp_queue (%q)",
+				cfg.AMQPQueue,
+			)
 		}
 	}
 
