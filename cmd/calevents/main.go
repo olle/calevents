@@ -103,11 +103,12 @@ Config (calevents.yaml):
 	if cfg.Watch && !once {
 		w, err := watch.New(cfg.DatabasePath, cfg.WatchDebounce, logger)
 		if err != nil {
-			return fmt.Errorf("start file watcher: %w", err)
+			logger.Warn("file watcher unavailable, falling back to polling", "error", err)
+		} else {
+			defer w.Close()
+			triggers = w.Events()
+			logger.Debug("file watcher enabled", "path", cfg.DatabasePath, "debounce", cfg.WatchDebounce)
 		}
-		defer w.Close()
-		triggers = w.Events()
-		logger.Debug("file watcher enabled", "path", cfg.DatabasePath, "debounce", cfg.WatchDebounce)
 	}
 
 	p, err := poller.New(poller.Options{
