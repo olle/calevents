@@ -12,7 +12,7 @@ import (
 	// Pure-Go SQLite driver; avoids cgo for the initial implementation.
 	_ "modernc.org/sqlite"
 
-	"calendarpoll/internal/calendar"
+	"calevents/internal/calendar"
 )
 
 // appleEpoch is the number of seconds between the Unix epoch (1970-01-01) and

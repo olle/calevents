@@ -95,13 +95,13 @@ func TestTildeExpansion(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	write(t, path, "state_path: ~/calendarpoll/state.json\n")
+	write(t, path, "state_path: ~/calevents/state.json\n")
 
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if want := filepath.Join(home, "calendarpoll", "state.json"); cfg.StatePath != want {
+	if want := filepath.Join(home, "calevents", "state.json"); cfg.StatePath != want {
 		t.Errorf("StatePath = %q, want %q", cfg.StatePath, want)
 	}
 }

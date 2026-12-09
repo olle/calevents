@@ -1,4 +1,4 @@
-module calendarpoll
+module calevents
 
 go 1.27
 

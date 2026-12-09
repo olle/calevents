@@ -17,12 +17,12 @@ const DefaultDebounce = 250 * time.Millisecond
 // (rather than the individual files) because file watches break when SQLite
 // renames or replaces the WAL during checkpoints.
 type Watcher struct {
-	fsw      *fsnotify.Watcher
-	names    map[string]struct{}
-	debounce time.Duration
-	logger   *slog.Logger
-	events   chan struct{}
-	done     chan struct{}
+	fsw       *fsnotify.Watcher
+	names     map[string]struct{}
+	debounce  time.Duration
+	logger    *slog.Logger
+	events    chan struct{}
+	done      chan struct{}
 	closeOnce sync.Once
 }
 
@@ -55,9 +55,9 @@ func New(dbPath string, debounce time.Duration, logger *slog.Logger) (*Watcher, 
 	w := &Watcher{
 		fsw: fsw,
 		names: map[string]struct{}{
-			base:             {},
-			base + "-wal":    {},
-			base + "-shm":    {},
+			base:          {},
+			base + "-wal": {},
+			base + "-shm": {},
 		},
 		debounce: debounce,
 		logger:   logger,

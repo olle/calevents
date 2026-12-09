@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"calendarpoll/internal/calendar"
-	"calendarpoll/internal/diff"
+	"calevents/internal/calendar"
+	"calevents/internal/diff"
 )
 
 func sampleChanges() []diff.Change {

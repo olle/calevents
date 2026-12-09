@@ -1,4 +1,4 @@
-# CalendarPoll configuration. Copy to calendar-poll.yaml and adjust.
+# CalEvents configuration. Copy to calevents.yaml and adjust.
 
 # How often to poll the Calendar database (also used as a safety-net interval
 # when file watching is enabled).
@@ -11,7 +11,7 @@ poll_interval: 30s
 database_path: ""
 
 # Where the last-poll checksum state is persisted.
-# Leave empty to use ~/Library/Application Support/calendarpoll/state.json
+# Leave empty to use ~/Library/Application Support/calevents/state.json
 state_path: ""
 
 # Optional window limiting which events are tracked, based on the event's

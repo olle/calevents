@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"calendarpoll/internal/diff"
+	"calevents/internal/diff"
 )
 
 // Sink receives the changes detected during a poll and publishes them in the

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"calendarpoll/internal/diff"
+	"calevents/internal/diff"
 )
 
 // ModeStats is the emit mode that publishes only aggregate change counts.

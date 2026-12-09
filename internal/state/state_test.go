@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"calendarpoll/internal/calendar"
+	"calevents/internal/calendar"
 )
 
 func TestLoadMissing(t *testing.T) {

@@ -4,8 +4,8 @@ import (
 	"sort"
 	"time"
 
-	"calendarpoll/internal/calendar"
-	"calendarpoll/internal/state"
+	"calevents/internal/calendar"
+	"calevents/internal/state"
 )
 
 // Type describes how an event changed between two polls.

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"calendarpoll/internal/calendar"
+	"calevents/internal/calendar"
 )
 
 // Version is the on-disk state schema version.

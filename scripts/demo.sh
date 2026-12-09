@@ -5,7 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BIN="${BIN:-$ROOT/bin/calendarpoll}"
+BIN="${BIN:-$ROOT/bin/calevents}"
 DB_NAME="Calendar.sqlitedb"
 SRC="$HOME/Library/Group Containers/group.com.apple.calendar"
 
@@ -19,7 +19,7 @@ if [[ ! -f "$SRC/$DB_NAME" ]]; then
   exit 1
 fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/calendarpoll-demo.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/calevents-demo.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
 cp "$SRC/$DB_NAME" "$WORK/$DB_NAME"

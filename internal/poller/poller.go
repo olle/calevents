@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"time"
 
-	"calendarpoll/internal/calendar"
-	"calendarpoll/internal/diff"
-	"calendarpoll/internal/emit"
-	"calendarpoll/internal/state"
+	"calevents/internal/calendar"
+	"calevents/internal/diff"
+	"calevents/internal/emit"
+	"calevents/internal/state"
 )
 
 // Poller periodically reads calendars, diffs them against the previous

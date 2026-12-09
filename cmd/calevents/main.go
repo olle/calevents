@@ -10,11 +10,11 @@ import (
 	"strings"
 	"syscall"
 
-	"calendarpoll/internal/calendar/sqlitedb"
-	"calendarpoll/internal/config"
-	"calendarpoll/internal/emit"
-	"calendarpoll/internal/poller"
-	"calendarpoll/internal/watch"
+	"calevents/internal/calendar/sqlitedb"
+	"calevents/internal/config"
+	"calevents/internal/emit"
+	"calevents/internal/poller"
+	"calevents/internal/watch"
 )
 
 // version is overridable at build time with -ldflags "-X main.version=...".
@@ -22,7 +22,7 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "calendarpoll:", err)
+		fmt.Fprintln(os.Stderr, "calevents:", err)
 		os.Exit(1)
 	}
 }
@@ -35,19 +35,28 @@ func run() error {
 		showVersion bool
 	)
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags]\n\nFlags:\n", os.Args[0])
+		out := flag.CommandLine.Output()
+		fmt.Fprintln(out, "calevents — watch macOS Calendar and emit changes as JSON")
+		fmt.Fprintln(out)
+		fmt.Fprintf(out, "Usage:\n  %s [flags]\n\nFlags:\n", os.Args[0])
 		flag.PrintDefaults()
-		fmt.Fprintln(flag.CommandLine.Output(), `
-Example config (calendar-poll.yaml):
-  poll_interval: 30s
-  include_calendars: ["Work", "Personal"]
+		fmt.Fprintln(out, `
+Config (calevents.yaml):
+  # Calendars and time window
+  include_calendars: ["Work", "Personal"]   # empty = all calendars
   exclude_calendars: ["Birthdays"]
-  lookback: 168h        # ignore events starting >7d ago
-  lookahead: 720h       # ignore events starting >30d ahead
-  emit_mode: changes    # changes | stats
-  emit_on_first_poll: true
-  watch: true
-  webhook_url: https://example.com/hook`)
+  lookback: 168h                            # ignore events starting >7d ago
+  lookahead: 720h                           # ignore events starting >30d ahead
+
+  # Output
+  emit_mode: changes                        # changes | stats
+  emit_on_first_poll: true                  # emit current window on first run
+  emit_stdout: true
+  webhook_url: "https://example.com/hook"
+
+  # Scheduling
+  poll_interval: 30s
+  watch: true                               # poll immediately on Calendar DB changes`)
 	}
 	flag.StringVar(&configPath, "config", "", "path to YAML config (default: ./"+config.DefaultConfigFile+" if present)")
 	flag.BoolVar(&once, "once", false, "run a single poll and exit")
@@ -56,7 +65,7 @@ Example config (calendar-poll.yaml):
 	flag.Parse()
 
 	if showVersion {
-		fmt.Println("calendarpoll", version)
+		fmt.Println("calevents", version)
 		return nil
 	}
 

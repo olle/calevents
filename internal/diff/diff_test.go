@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"calendarpoll/internal/calendar"
-	"calendarpoll/internal/state"
+	"calevents/internal/calendar"
+	"calevents/internal/state"
 )
 
 func ev(id, title string) calendar.Event {

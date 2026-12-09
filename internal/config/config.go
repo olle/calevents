@@ -13,7 +13,7 @@ import (
 )
 
 // DefaultConfigFile is the file consulted when no explicit -config is given.
-const DefaultConfigFile = "calendar-poll.yaml"
+const DefaultConfigFile = "calevents.yaml"
 
 // Config is the fully resolved runtime configuration.
 type Config struct {
@@ -244,7 +244,7 @@ func defaultStatePath() string {
 	if err != nil {
 		dir = "."
 	}
-	return filepath.Join(dir, "calendarpoll", "state.json")
+	return filepath.Join(dir, "calevents", "state.json")
 }
 
 // detectDatabase returns the macOS Calendar SQLite database, preferring the
