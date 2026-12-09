@@ -34,6 +34,21 @@ func run() error {
 		statsOnly   bool
 		showVersion bool
 	)
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: %s [flags]\n\nFlags:\n", os.Args[0])
+		flag.PrintDefaults()
+		fmt.Fprintln(flag.CommandLine.Output(), `
+Example config (calendar-poll.yaml):
+  poll_interval: 30s
+  include_calendars: ["Work", "Personal"]
+  exclude_calendars: ["Birthdays"]
+  lookback: 168h        # ignore events starting >7d ago
+  lookahead: 720h       # ignore events starting >30d ahead
+  emit_mode: changes    # changes | stats
+  emit_on_first_poll: true
+  watch: true
+  webhook_url: https://example.com/hook`)
+	}
 	flag.StringVar(&configPath, "config", "", "path to YAML config (default: ./"+config.DefaultConfigFile+" if present)")
 	flag.BoolVar(&once, "once", false, "run a single poll and exit")
 	flag.BoolVar(&statsOnly, "stats", false, "only notify the statistics of changes (counts per calendar), not individual events")
