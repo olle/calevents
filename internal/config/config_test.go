@@ -140,6 +140,96 @@ func TestInvalidDuration(t *testing.T) {
 	}
 }
 
+func TestAMQPConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+amqp_url: amqp://guest:guest@localhost:5672/
+amqp_exchange: calendar
+amqp_routing_key: calendar.events
+amqp_queue: my-events
+amqp_declare_queue: false
+amqp_queue_durable: false
+amqp_persistent: false
+`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AMQPURL != "amqp://guest:guest@localhost:5672/" {
+		t.Errorf("AMQPURL = %q", cfg.AMQPURL)
+	}
+	if cfg.AMQPExchange != "calendar" {
+		t.Errorf("AMQPExchange = %q", cfg.AMQPExchange)
+	}
+	if cfg.AMQPRoutingKey != "calendar.events" {
+		t.Errorf("AMQPRoutingKey = %q", cfg.AMQPRoutingKey)
+	}
+	if cfg.AMQPQueue != "my-events" {
+		t.Errorf("AMQPQueue = %q", cfg.AMQPQueue)
+	}
+	if cfg.AMQPDeclareQueue || cfg.AMQPQueueDurable || cfg.AMQPPersistent {
+		t.Errorf("unexpected AMQP booleans: %+v", cfg)
+	}
+}
+
+func TestAMQPDefaults(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "amqp_url: amqps://user:pass@broker.example:5671/\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AMQPQueue != "calevents" {
+		t.Errorf("AMQPQueue = %q, want calevents", cfg.AMQPQueue)
+	}
+	if cfg.AMQPExchange != "" || cfg.AMQPRoutingKey != "" {
+		t.Errorf("expected default exchange with empty routing key, got %q / %q", cfg.AMQPExchange, cfg.AMQPRoutingKey)
+	}
+	if !cfg.AMQPDeclareQueue || !cfg.AMQPQueueDurable || !cfg.AMQPPersistent {
+		t.Errorf("AMQP options should default to true: %+v", cfg)
+	}
+}
+
+func TestAMQPRoutingKeyWithDefaultExchange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+amqp_url: amqp://guest:guest@localhost:5672/
+amqp_routing_key: something-else
+`)
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for routing key with default exchange")
+	}
+}
+
+func TestInvalidAMQPURL(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "amqp_url: http://localhost:15672/\n")
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for non-amqp url")
+	}
+}
+
+func TestAMQPEmptyQueue(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+amqp_url: amqp://guest:guest@localhost:5672/
+amqp_queue: ""
+`)
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for empty amqp_queue")
+	}
+}
+
 func TestInvalidWebhook(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

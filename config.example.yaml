@@ -50,5 +50,36 @@ webhook_timeout: 10s
 webhook_headers: {}
 #  Authorization: "Bearer <token>"
 
+# Optional AMQP bridge (RabbitMQ 4.x, AMQP 0-9-1). The bridge is disabled
+# unless amqp_url is set; everything below is ignored while it is empty.
+#
+# Messages are JSON. In `changes` mode each change is one message; in `stats`
+# mode the summary is one message. Delivery is at-least-once: a failed publish
+# leaves state unadvanced, so the poll is retried.
+# amqp_url: "amqp://guest:guest@localhost:5672/"
+#
+# Destination queue. With the default exchange this is also the routing key.
+# amqp_queue: calevents
+#
+# Target exchange. Leave empty (recommended to start) to use the default
+# exchange, which routes straight to amqp_queue. Set a name to publish through
+# an existing exchange instead (the exchange must already exist).
+# amqp_exchange: ""
+#
+# Routing key for a custom amqp_exchange. Empty falls back to amqp_queue. It
+# has no effect with the default exchange, which always routes by queue name.
+# amqp_routing_key: ""
+#
+# Declare amqp_queue on connect (and bind it to amqp_exchange when one is set).
+# Set to false when the topology is managed elsewhere, e.g. by infrastructure
+# as code or a broker policy; publishing then assumes the queue/binding exists.
+# amqp_declare_queue: true
+#
+# Durability of the declared queue, and whether published messages are marked
+# persistent. Both default to true so events survive broker restarts. Set to
+# false for throughput when losing messages on restart is acceptable.
+# amqp_queue_durable: true
+# amqp_persistent: true
+
 # debug | info | warn | error
 log_level: info

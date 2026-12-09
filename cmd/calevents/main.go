@@ -54,6 +54,15 @@ Config (calevents.yaml):
   emit_stdout: true
   webhook_url: "https://example.com/hook"
 
+  # AMQP bridge (optional; disabled unless amqp_url is set)
+  amqp_url: "amqp://guest:guest@localhost:5672/"
+  amqp_queue: calevents                     # default exchange routes by queue
+  amqp_exchange: ""                         # empty = default exchange
+  amqp_routing_key: ""                      # custom exchanges only
+  amqp_declare_queue: true
+  amqp_queue_durable: true
+  amqp_persistent: true
+
   # Scheduling
   poll_interval: 30s
   watch: true                               # poll immediately on Calendar DB changes`)
@@ -96,8 +105,9 @@ Config (calevents.yaml):
 	}
 	defer reader.Close()
 
-	sink := buildSink(cfg, logger)
-	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "")
+	sink, closeSink := buildSink(cfg, logger)
+	defer closeSink()
+	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "")
 
 	var triggers <-chan struct{}
 	if cfg.Watch && !once {
@@ -134,7 +144,27 @@ Config (calevents.yaml):
 	return p.Run(ctx)
 }
 
-func buildSink(cfg *config.Config, logger *slog.Logger) emit.Sink {
+func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
+	var amqpEmitter *emit.AMQP
+	if cfg.AMQPURL != "" {
+		amqpEmitter = emit.NewAMQP(emit.AMQPOptions{
+			URL:          cfg.AMQPURL,
+			Exchange:     cfg.AMQPExchange,
+			RoutingKey:   cfg.AMQPRoutingKey,
+			Queue:        cfg.AMQPQueue,
+			DeclareQueue: cfg.AMQPDeclareQueue,
+			Durable:      cfg.AMQPQueueDurable,
+			Persistent:   cfg.AMQPPersistent,
+			Logger:       logger,
+		})
+		logger.Debug("amqp bridge enabled", "url", cfg.AMQPURL, "queue", cfg.AMQPQueue, "exchange", cfg.AMQPExchange)
+	}
+	closeSink := func() {
+		if amqpEmitter != nil {
+			_ = amqpEmitter.Close()
+		}
+	}
+
 	if cfg.EmitMode == emit.ModeStats {
 		var emitters []emit.StatsEmitter
 		if cfg.EmitStdout {
@@ -144,7 +174,10 @@ func buildSink(cfg *config.Config, logger *slog.Logger) emit.Sink {
 			emitters = append(emitters, emit.NewStatsWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
 			logger.Debug("stats webhook enabled", "url", cfg.WebhookURL)
 		}
-		return emit.StatsSink{Emitters: emitters}
+		if amqpEmitter != nil {
+			emitters = append(emitters, amqpEmitter)
+		}
+		return emit.StatsSink{Emitters: emitters}, closeSink
 	}
 
 	var emitters []emit.Emitter
@@ -155,7 +188,10 @@ func buildSink(cfg *config.Config, logger *slog.Logger) emit.Sink {
 		emitters = append(emitters, emit.NewWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
 		logger.Debug("webhook enabled", "url", cfg.WebhookURL)
 	}
-	return emit.Multi{Emitters: emitters}
+	if amqpEmitter != nil {
+		emitters = append(emitters, amqpEmitter)
+	}
+	return emit.Multi{Emitters: emitters}, closeSink
 }
 
 func newLogger(level string) *slog.Logger {

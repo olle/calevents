@@ -21,6 +21,7 @@ macOS Calendar stores events locally, but reacting to changes is surprisingly aw
 - **Configurable** — filter calendars, limit time window, control first-run behavior.
 - **Script-friendly output** — NDJSON on stdout, logs on stderr.
 - **Webhook-ready** — POST a batch of changes (or stats) per poll.
+- **AMQP bridge** — publish each change (or stats summary) straight to a RabbitMQ queue.
 - **Pure Go** — builds with `CGO_ENABLED=0`.
 
 ## Quick start
@@ -79,6 +80,16 @@ webhook_timeout: 10s
 webhook_headers:
   Authorization: "Bearer <token>"
 
+# Optional AMQP bridge (RabbitMQ 4.x). Disabled unless amqp_url is set.
+# Default exchange + a declared durable queue; see the AMQP section below.
+# amqp_url: "amqp://guest:guest@localhost:5672/"
+# amqp_queue: calevents
+# amqp_exchange: ""        # empty = default exchange
+# amqp_routing_key: ""     # empty = amqp_queue (custom exchanges only)
+# amqp_declare_queue: true
+# amqp_queue_durable: true
+# amqp_persistent: true
+
 # Scheduling
 poll_interval: 30s  # regular poll / safety net
 watch: true         # poll immediately when Calendar DB changes
@@ -135,6 +146,54 @@ Emits one summary object per poll with changes:
   ]
 }
 ```
+
+### AMQP bridge
+
+The AMQP bridge is **optional** and disabled by default. It activates only when
+`amqp_url` is set; all other `amqp_*` keys are ignored while it is empty.
+
+```yaml
+amqp_url: "amqp://guest:guest@localhost:5672/"
+# Everything below is optional and shows the defaults:
+amqp_queue: calevents
+amqp_exchange: ""
+amqp_routing_key: ""
+amqp_declare_queue: true
+amqp_queue_durable: true
+amqp_persistent: true
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `amqp_url` | `""` | AMQP 0-9-1 URL (`amqp://` or `amqps://`). Setting it enables the bridge. The vhost and credentials live in the URL, e.g. `amqp://user:pass@host:5672/vhost`. |
+| `amqp_queue` | `calevents` | Destination queue. With the default exchange this is also the routing key. Required (non-empty) when the bridge is enabled. |
+| `amqp_exchange` | `""` | Target exchange. Empty uses the **default exchange**, which routes directly to `amqp_queue`. Set a name to publish via an existing exchange instead; it is not created. |
+| `amqp_routing_key` | `""` | Routing key for a custom `amqp_exchange`; empty falls back to `amqp_queue`. Only valid with a custom exchange — the default exchange always routes by queue name. |
+| `amqp_declare_queue` | `true` | Declare `amqp_queue` on connect (and bind it to `amqp_exchange` with the routing key when an exchange is set). Set `false` to leave topology to external tooling; publishing then assumes the queue/binding already exists. |
+| `amqp_queue_durable` | `true` | Declared queue survives broker restarts. Only used when `amqp_declare_queue` is true. |
+| `amqp_persistent` | `true` | Mark messages persistent (delivery mode 2) so they survive broker restarts when in a durable queue. Set `false` for throughput at the cost of losing buffered messages on restart. |
+
+In `changes` mode each change is published as its own JSON message (with a
+`type`/`message_id`); in `stats` mode the summary is a single message. The
+connection is opened lazily and re-established automatically. If a publish
+fails, state is not advanced, so the change is retried on the next poll
+(at-least-once delivery). `guest`/`guest` works for a local RabbitMQ but can
+only connect over localhost; use a dedicated user for other hosts.
+
+#### Try it with Docker
+
+An optional `docker-compose.yml` runs RabbitMQ 4 with the management UI, and a
+demo publishes a synthetic calendar change through a direct exchange and reads
+it back from the bound queue — no real calendar access required.
+
+```sh
+make up          # start RabbitMQ (AMQP :5672, management UI :15672)
+make demo-amqp   # create a change, publish it, read it back from the queue
+make down        # stop and remove the container (volume is kept)
+```
+
+The management UI is at <http://localhost:15672> (`guest`/`guest`), where you can
+inspect the `calevents-demo` exchange, queue, and messages.
 
 ## How it works
 
@@ -199,10 +258,14 @@ CalEvents opens the database read-only and never modifies your calendars.
 ## Development
 
 ```sh
+make help          # list all targets
 make build
 make test
 make vet
-make demo
+make demo          # change detection against a copy of your real Calendar DB
+make up            # start RabbitMQ in Docker
+make demo-amqp     # AMQP publish/consume demo (self-contained)
+make down          # stop RabbitMQ
 ```
 
 The SQLite reader uses `modernc.org/sqlite`, so normal `go build` / `CGO_ENABLED=0` builds work.
