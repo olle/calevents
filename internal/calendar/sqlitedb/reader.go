@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	// Pure-Go SQLite driver; avoids cgo for the initial implementation.
@@ -38,6 +39,10 @@ type Reader struct {
 	exclude   map[string]bool
 	lookback  time.Duration
 	lookahead time.Duration
+
+	// locCache memoizes time.LoadLocation results; loading a zoneinfo file per
+	// row was the dominant cost when reading large calendars.
+	locCache sync.Map
 }
 
 // New opens the Calendar database read-only.
@@ -170,13 +175,13 @@ func (r *Reader) Read(ctx context.Context) (calendar.Snapshot, error) {
 			Calendar:     calendarTitle,
 			Title:        summary,
 			Location:     location,
-			Start:        appleToTime(startDate, startTZ, allDay != 0),
-			End:          appleToTime(endDate, endTZ, allDay != 0),
+			Start:        r.appleToTime(startDate, startTZ, allDay != 0),
+			End:          r.appleToTime(endDate, endTZ, allDay != 0),
 			AllDay:       allDay != 0,
 			URL:          url,
 			Notes:        notes,
 			Recurring:    hasRecurrences != 0,
-			LastModified: appleToTime(lastModified, "", false),
+			LastModified: r.appleToTime(lastModified, "", false),
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -203,7 +208,7 @@ func goToApple(t time.Time) float64 {
 
 // appleToTime converts Apple reference-date seconds to a time.Time. All-day
 // events are anchored in UTC; timed events use their stored timezone.
-func appleToTime(seconds float64, tz string, allDay bool) time.Time {
+func (r *Reader) appleToTime(seconds float64, tz string, allDay bool) time.Time {
 	if seconds == 0 {
 		return time.Time{}
 	}
@@ -213,8 +218,18 @@ func appleToTime(seconds float64, tz string, allDay bool) time.Time {
 	if allDay || tz == "" {
 		return t.UTC()
 	}
-	if loc, err := time.LoadLocation(tz); err == nil {
-		return t.In(loc)
+	return t.In(r.location(tz))
+}
+
+// location returns a cached *time.Location for the given IANA zone name.
+func (r *Reader) location(tz string) *time.Location {
+	if cached, ok := r.locCache.Load(tz); ok {
+		return cached.(*time.Location)
 	}
-	return t.UTC()
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	r.locCache.Store(tz, loc)
+	return loc
 }

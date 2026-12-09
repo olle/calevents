@@ -14,6 +14,7 @@ import (
 	"calendarpoll/internal/config"
 	"calendarpoll/internal/emit"
 	"calendarpoll/internal/poller"
+	"calendarpoll/internal/watch"
 )
 
 // version is overridable at build time with -ldflags "-X main.version=...".
@@ -30,10 +31,12 @@ func run() error {
 	var (
 		configPath  string
 		once        bool
+		statsOnly   bool
 		showVersion bool
 	)
 	flag.StringVar(&configPath, "config", "", "path to YAML config (default: ./"+config.DefaultConfigFile+" if present)")
 	flag.BoolVar(&once, "once", false, "run a single poll and exit")
+	flag.BoolVar(&statsOnly, "stats", false, "only notify the statistics of changes (counts per calendar), not individual events")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
 
@@ -45,6 +48,9 @@ func run() error {
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
+	}
+	if statsOnly {
+		cfg.EmitMode = emit.ModeStats
 	}
 
 	logger := newLogger(cfg.LogLevel)
@@ -69,6 +75,17 @@ func run() error {
 	sink := buildSink(cfg, logger)
 	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "")
 
+	var triggers <-chan struct{}
+	if cfg.Watch && !once {
+		w, err := watch.New(cfg.DatabasePath, cfg.WatchDebounce, logger)
+		if err != nil {
+			return fmt.Errorf("start file watcher: %w", err)
+		}
+		defer w.Close()
+		triggers = w.Events()
+		logger.Debug("file watcher enabled", "path", cfg.DatabasePath, "debounce", cfg.WatchDebounce)
+	}
+
 	p, err := poller.New(poller.Options{
 		Reader:          reader,
 		Sink:            sink,
@@ -77,6 +94,7 @@ func run() error {
 		Interval:        cfg.PollInterval,
 		IncludeRemoved:  cfg.IncludeRemoved,
 		EmitOnFirstPoll: cfg.EmitOnFirstPoll,
+		Triggers:        triggers,
 	})
 	if err != nil {
 		return err

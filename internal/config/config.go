@@ -28,6 +28,8 @@ type Config struct {
 	EmitStdout       bool
 	EmitOnFirstPoll  bool
 	IncludeRemoved   bool
+	Watch            bool
+	WatchDebounce    time.Duration
 	WebhookURL       string
 	WebhookTimeout   time.Duration
 	WebhookHeaders   map[string]string
@@ -68,6 +70,8 @@ type fileConfig struct {
 	EmitStdout       *bool             `yaml:"emit_stdout"`
 	EmitOnFirstPoll  *bool             `yaml:"emit_on_first_poll"`
 	IncludeRemoved   *bool             `yaml:"include_removed"`
+	Watch            *bool             `yaml:"watch"`
+	WatchDebounce    *Duration         `yaml:"watch_debounce"`
 	WebhookURL       *string           `yaml:"webhook_url"`
 	WebhookTimeout   *Duration         `yaml:"webhook_timeout"`
 	WebhookHeaders   map[string]string `yaml:"webhook_headers"`
@@ -104,12 +108,14 @@ func Load(path string) (*Config, error) {
 
 func defaults() *Config {
 	return &Config{
-		PollInterval:   60 * time.Second,
+		PollInterval:   30 * time.Second,
 		DatabasePath:   detectDatabase(),
 		StatePath:      defaultStatePath(),
 		EmitMode:       "changes",
 		EmitStdout:     true,
 		IncludeRemoved: true,
+		Watch:          true,
+		WatchDebounce:  250 * time.Millisecond,
 		WebhookTimeout: 10 * time.Second,
 		LogLevel:       "info",
 	}
@@ -145,6 +151,12 @@ func apply(cfg *Config, fc *fileConfig) {
 	if fc.IncludeRemoved != nil {
 		cfg.IncludeRemoved = *fc.IncludeRemoved
 	}
+	if fc.Watch != nil {
+		cfg.Watch = *fc.Watch
+	}
+	if fc.WatchDebounce != nil {
+		cfg.WatchDebounce = time.Duration(*fc.WatchDebounce)
+	}
 	if fc.WebhookURL != nil {
 		cfg.WebhookURL = *fc.WebhookURL
 	}
@@ -166,6 +178,9 @@ func finalize(cfg *Config) (*Config, error) {
 	}
 	if cfg.Lookahead < 0 {
 		return nil, fmt.Errorf("lookahead must be >= 0, got %s", cfg.Lookahead)
+	}
+	if cfg.WatchDebounce < 0 {
+		return nil, fmt.Errorf("watch_debounce must be >= 0, got %s", cfg.WatchDebounce)
 	}
 	if cfg.WebhookTimeout <= 0 {
 		return nil, fmt.Errorf("webhook_timeout must be > 0, got %s", cfg.WebhookTimeout)

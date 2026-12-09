@@ -1,7 +1,8 @@
 # CalendarPoll configuration. Copy to calendar-poll.yaml and adjust.
 
-# How often to poll the Calendar database.
-poll_interval: 60s
+# How often to poll the Calendar database (also used as a safety-net interval
+# when file watching is enabled).
+poll_interval: 30s
 
 # Path to the macOS Calendar SQLite database.
 # Leave empty to auto-detect:
@@ -36,6 +37,12 @@ emit_on_first_poll: false
 
 # Emit "removed" events for items that disappeared since the last poll.
 include_removed: true
+
+# Watch the Calendar database directory for changes and poll immediately when
+# Calendar writes (in addition to the regular poll_interval safety-net).
+watch: true
+# Debounce bursty filesystem events before triggering a poll.
+watch_debounce: 250ms
 
 # Optional HTTP webhook. Each poll that has changes POSTs a JSON batch.
 webhook_url: ""

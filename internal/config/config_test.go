@@ -14,11 +14,17 @@ func TestDefaultsWithoutFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.PollInterval != 60*time.Second {
-		t.Errorf("PollInterval = %s, want 60s", cfg.PollInterval)
+	if cfg.PollInterval != 30*time.Second {
+		t.Errorf("PollInterval = %s, want 30s", cfg.PollInterval)
 	}
 	if !cfg.EmitStdout || !cfg.IncludeRemoved || cfg.EmitOnFirstPoll {
 		t.Errorf("unexpected boolean defaults: %+v", cfg)
+	}
+	if !cfg.Watch {
+		t.Errorf("Watch = false, want true")
+	}
+	if cfg.WatchDebounce != 250*time.Millisecond {
+		t.Errorf("WatchDebounce = %s, want 250ms", cfg.WatchDebounce)
 	}
 	if cfg.WebhookTimeout != 10*time.Second {
 		t.Errorf("WebhookTimeout = %s, want 10s", cfg.WebhookTimeout)

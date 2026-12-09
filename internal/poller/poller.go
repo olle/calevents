@@ -23,6 +23,7 @@ type Poller struct {
 	interval        time.Duration
 	includeRemoved  bool
 	emitOnFirstPoll bool
+	triggers        <-chan struct{}
 
 	state    *state.State
 	hasState bool
@@ -37,6 +38,8 @@ type Options struct {
 	Interval        time.Duration
 	IncludeRemoved  bool
 	EmitOnFirstPoll bool
+	// Triggers delivers optional immediate-poll signals (e.g. from a file watcher).
+	Triggers <-chan struct{}
 }
 
 // New creates a Poller and loads any previously persisted state.
@@ -70,13 +73,15 @@ func New(opts Options) (*Poller, error) {
 		interval:        opts.Interval,
 		includeRemoved:  opts.IncludeRemoved,
 		emitOnFirstPoll: opts.EmitOnFirstPoll,
+		triggers:        opts.Triggers,
 		state:           prev,
 		hasState:        exists,
 	}, nil
 }
 
-// Run performs an immediate poll, then polls on the configured interval until
-// ctx is cancelled. Read/emit errors are logged and the loop continues.
+// Run performs an immediate poll, then polls on the configured interval and/or
+// when a trigger signal arrives, until ctx is cancelled. Read/emit errors are
+// logged and the loop continues.
 func (p *Poller) Run(ctx context.Context) error {
 	if err := p.PollOnce(ctx); err != nil {
 		p.logger.Error("poll failed", "error", err)
@@ -91,6 +96,15 @@ func (p *Poller) Run(ctx context.Context) error {
 			p.logger.Info("shutting down")
 			return nil
 		case <-ticker.C:
+			if err := p.PollOnce(ctx); err != nil {
+				p.logger.Error("poll failed", "error", err)
+			}
+		case _, ok := <-p.triggers:
+			if !ok {
+				p.triggers = nil
+				continue
+			}
+			p.logger.Debug("change detected, polling")
 			if err := p.PollOnce(ctx); err != nil {
 				p.logger.Error("poll failed", "error", err)
 			}

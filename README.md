@@ -74,13 +74,14 @@ cp config.example.yaml calendar-poll.yaml
 ./bin/calendarpoll                 # run the polling loop (uses ./calendar-poll.yaml)
 ./bin/calendarpoll -config /path/to/config.yaml
 ./bin/calendarpoll -once           # single poll, then exit (good for cron)
+./bin/calendarpoll -stats          # only per-calendar change statistics (overrides emit_mode)
 ./bin/calendarpoll -version
 ```
 
 With no config file present, the tool runs on built-in defaults (auto-detected
-database and state paths, 60s interval, detailed changes to stdout). The first
-poll establishes a silent baseline; detections appear on stdout as calendars
-change.
+database and state paths, 30s interval, file watching enabled, detailed changes
+to stdout). The first poll establishes a silent baseline; detections appear on
+stdout as calendars change.
 
 ### Example: run every 60s as a launchd agent
 
@@ -180,6 +181,19 @@ counts are grouped by calendar:
 In stats mode the webhook receives the summary object directly (no `changes`
 array). Delivery is **at-least-once**: if emission fails, the state is not
 advanced, so the same changes are retried on the next poll.
+
+## Performance and latency
+
+A poll reads every tracked item, hashes it, diffs against state, and rewrites the
+state file. On a calendar of ~18k events this is roughly 0.15-0.2s per poll (the
+SQL query itself is ~50ms). Timezone lookups are cached, which removed the
+previous per-row zoneinfo overhead.
+
+With file watching enabled (default), CalendarPoll watches the Calendar database
+directory and polls as soon as the database/WAL changes, debounced by
+`watch_debounce` (default `250ms`). `poll_interval` (default `30s`) remains as a
+safety-net poll in case a filesystem event is missed. Set `watch: false` to rely
+on interval polling only.
 
 ## Notes and limitations
 
