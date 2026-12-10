@@ -68,3 +68,21 @@ func TestStatsSinkEmpty(t *testing.T) {
 		t.Fatalf("Publish: %v", err)
 	}
 }
+
+func TestMultiWithStatsSink(t *testing.T) {
+	var changesBuf, statsBuf bytes.Buffer
+	sink := Multi{Sinks: []Publisher{
+		NewStdout(&changesBuf),
+		StatsSink{Sinks: []SummaryPublisher{NewStatsStdout(&statsBuf)}},
+	}}
+
+	if err := sink.Publish(context.Background(), sampleChanges()); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if !bytes.Contains(changesBuf.Bytes(), []byte(`"type":"added"`)) {
+		t.Errorf("changes output = %q", changesBuf.String())
+	}
+	if !bytes.Contains(statsBuf.Bytes(), []byte(`"mode":"stats"`)) {
+		t.Errorf("stats output = %q", statsBuf.String())
+	}
+}

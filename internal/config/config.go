@@ -25,7 +25,7 @@ type Config struct {
 	Lookahead         time.Duration
 	IncludeCalendars  []string
 	ExcludeCalendars  []string
-	EmitMode          string
+	EmitModes         []string
 	EmitStdout        bool
 	EmitOnFirstPoll   bool
 	IncludeRemoved    bool
@@ -74,6 +74,35 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
+// emitModes accepts either a single mode string or a list of modes in YAML.
+type emitModes []string
+
+func (m *emitModes) UnmarshalYAML(value *yaml.Node) error {
+	switch value.Kind {
+	case yaml.ScalarNode:
+		var s string
+		if err := value.Decode(&s); err != nil {
+			return err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			*m = nil
+			return nil
+		}
+		*m = emitModes{s}
+		return nil
+	case yaml.SequenceNode:
+		var list []string
+		if err := value.Decode(&list); err != nil {
+			return err
+		}
+		*m = list
+		return nil
+	default:
+		return fmt.Errorf("emit_mode must be a string or a list of strings")
+	}
+}
+
 // fileConfig mirrors the YAML file. Pointer fields distinguish "unset" from an
 // explicit zero value so defaults can be applied.
 type fileConfig struct {
@@ -84,7 +113,8 @@ type fileConfig struct {
 	Lookahead        *Duration         `yaml:"lookahead"`
 	IncludeCalendars []string          `yaml:"include_calendars"`
 	ExcludeCalendars []string          `yaml:"exclude_calendars"`
-	EmitMode         *string           `yaml:"emit_mode"`
+	EmitMode         *emitModes        `yaml:"emit_mode"`
+	EmitModes        *emitModes        `yaml:"emit_modes"`
 	EmitStdout       *bool             `yaml:"emit_stdout"`
 	EmitOnFirstPoll  *bool             `yaml:"emit_on_first_poll"`
 	IncludeRemoved   *bool             `yaml:"include_removed"`
@@ -146,7 +176,7 @@ func defaults() *Config {
 		PollInterval:     30 * time.Second,
 		DatabasePath:     detectDatabase(),
 		StatePath:        defaultStatePath(),
-		EmitMode:         "changes",
+		EmitModes:        []string{"changes"},
 		EmitStdout:       true,
 		IncludeRemoved:   true,
 		Watch:            true,
@@ -181,8 +211,11 @@ func apply(cfg *Config, fc *fileConfig) {
 	}
 	cfg.IncludeCalendars = fc.IncludeCalendars
 	cfg.ExcludeCalendars = fc.ExcludeCalendars
-	if fc.EmitMode != nil {
-		cfg.EmitMode = *fc.EmitMode
+	switch {
+	case fc.EmitModes != nil:
+		cfg.EmitModes = append([]string(nil), (*fc.EmitModes)...)
+	case fc.EmitMode != nil:
+		cfg.EmitModes = append([]string(nil), (*fc.EmitMode)...)
 	}
 	if fc.EmitStdout != nil {
 		cfg.EmitStdout = *fc.EmitStdout
@@ -339,12 +372,12 @@ func finalize(cfg *Config) (*Config, error) {
 		cfg.KafkaUsername = strings.TrimSpace(cfg.KafkaUsername)
 	}
 
-	cfg.EmitMode = strings.ToLower(strings.TrimSpace(cfg.EmitMode))
-	if cfg.EmitMode != "changes" && cfg.EmitMode != "stats" {
-		return nil, fmt.Errorf("emit_mode must be one of changes, stats; got %q", cfg.EmitMode)
+	modes, err := normalizeEmitModes(cfg.EmitModes)
+	if err != nil {
+		return nil, err
 	}
+	cfg.EmitModes = modes
 
-	var err error
 	if cfg.DatabasePath, err = expandHome(cfg.DatabasePath); err != nil {
 		return nil, err
 	}
@@ -359,6 +392,29 @@ func finalize(cfg *Config) (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func normalizeEmitModes(modes []string) ([]string, error) {
+	seen := make(map[string]bool, len(modes))
+	normalized := make([]string, 0, len(modes))
+	for _, mode := range modes {
+		mode = strings.ToLower(strings.TrimSpace(mode))
+		if mode == "" {
+			continue
+		}
+		if mode != "changes" && mode != "stats" {
+			return nil, fmt.Errorf("emit_mode must be one of changes, stats; got %q", mode)
+		}
+		if seen[mode] {
+			continue
+		}
+		seen[mode] = true
+		normalized = append(normalized, mode)
+	}
+	if len(normalized) == 0 {
+		return nil, errors.New("emit_mode must include at least one of: changes, stats")
+	}
+	return normalized, nil
 }
 
 func validLogLevel(s string) bool {

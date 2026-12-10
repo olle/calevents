@@ -50,7 +50,7 @@ Config (calevents.yaml):
   lookahead: 720h                           # ignore events starting >30d ahead
 
   # Output
-  emit_mode: changes                        # changes | stats
+  emit_mode: [changes, stats]               # any of: changes, stats
   emit_on_first_poll: true                  # emit current window on first run
   emit_stdout: true
   webhook_url: "https://example.com/hook"
@@ -98,7 +98,7 @@ Config (calevents.yaml):
 		return err
 	}
 	if statsOnly {
-		cfg.EmitMode = report.ModeStats
+		cfg.EmitModes = []string{report.ModeStats}
 	}
 
 	logger := newLogger(cfg.LogLevel)
@@ -127,7 +127,7 @@ Config (calevents.yaml):
 
 	sink, closeSink := buildSink(cfg, logger)
 	defer closeSink()
-	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "", "kafka", len(cfg.KafkaBrokers) > 0)
+	logger.Debug("emit modes", "modes", cfg.EmitModes, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "", "kafka", len(cfg.KafkaBrokers) > 0)
 
 	p, err := poller.New(poller.Options{
 		Reader:          source,
@@ -205,45 +205,60 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (poller.Sink, func()) {
 		}
 	}
 
-	if cfg.EmitMode == report.ModeStats {
-		var sinks []emit.SummaryPublisher
-		if cfg.EmitStdout {
-			sinks = append(sinks, emit.NewStatsStdout(os.Stdout))
+	sinks := make([]emit.Publisher, 0, len(cfg.EmitModes))
+	for _, mode := range cfg.EmitModes {
+		switch mode {
+		case report.ModeChanges:
+			sinks = append(sinks, buildChangesSink(cfg, logger, amqpEmitter, pubsubEmitter, kafkaEmitter))
+		case report.ModeStats:
+			sinks = append(sinks, buildStatsSink(cfg, logger, amqpEmitter, pubsubEmitter, kafkaEmitter))
 		}
-		if cfg.WebhookURL != "" {
-			sinks = append(sinks, emit.NewStatsWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
-			logger.Debug("stats webhook enabled", "url", cfg.WebhookURL)
-		}
-		if amqpEmitter != nil {
-			sinks = append(sinks, amqpEmitter)
-		}
-		if pubsubEmitter != nil {
-			sinks = append(sinks, pubsubEmitter)
-		}
-		if kafkaEmitter != nil {
-			sinks = append(sinks, kafkaEmitter)
-		}
-		return emit.StatsSink{Sinks: sinks}, closeSink
 	}
+	return emit.Multi{Sinks: sinks}, closeSink
+}
 
+// buildChangesSink fans detailed changes out to every configured transport.
+func buildChangesSink(cfg *config.Config, logger *slog.Logger, amqp *emit.AMQP, pubsub *emit.PubSub, kafka *emit.Kafka) emit.Publisher {
 	var sinks []emit.Publisher
 	if cfg.EmitStdout {
 		sinks = append(sinks, emit.NewStdout(os.Stdout))
 	}
 	if cfg.WebhookURL != "" {
 		sinks = append(sinks, emit.NewWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
-		logger.Debug("webhook enabled", "url", cfg.WebhookURL)
+		logger.Debug("changes webhook enabled", "url", cfg.WebhookURL)
 	}
-	if amqpEmitter != nil {
-		sinks = append(sinks, amqpEmitter)
+	if amqp != nil {
+		sinks = append(sinks, amqp)
 	}
-	if pubsubEmitter != nil {
-		sinks = append(sinks, pubsubEmitter)
+	if pubsub != nil {
+		sinks = append(sinks, pubsub)
 	}
-	if kafkaEmitter != nil {
-		sinks = append(sinks, kafkaEmitter)
+	if kafka != nil {
+		sinks = append(sinks, kafka)
 	}
-	return emit.Multi{Sinks: sinks}, closeSink
+	return emit.Multi{Sinks: sinks}
+}
+
+// buildStatsSink aggregates changes into a summary per poll and fans it out.
+func buildStatsSink(cfg *config.Config, logger *slog.Logger, amqp *emit.AMQP, pubsub *emit.PubSub, kafka *emit.Kafka) emit.Publisher {
+	var sinks []emit.SummaryPublisher
+	if cfg.EmitStdout {
+		sinks = append(sinks, emit.NewStatsStdout(os.Stdout))
+	}
+	if cfg.WebhookURL != "" {
+		sinks = append(sinks, emit.NewStatsWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
+		logger.Debug("stats webhook enabled", "url", cfg.WebhookURL)
+	}
+	if amqp != nil {
+		sinks = append(sinks, amqp)
+	}
+	if pubsub != nil {
+		sinks = append(sinks, pubsub)
+	}
+	if kafka != nil {
+		sinks = append(sinks, kafka)
+	}
+	return emit.StatsSink{Sinks: sinks}
 }
 
 func newLogger(level string) *slog.Logger {
