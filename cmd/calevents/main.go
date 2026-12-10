@@ -14,7 +14,8 @@ import (
 	"calevents/internal/config"
 	"calevents/internal/emit"
 	"calevents/internal/poller"
-	"calevents/internal/watch"
+	"calevents/internal/report"
+	"calevents/internal/state"
 )
 
 // version is overridable at build time with -ldflags "-X main.version=...".
@@ -97,7 +98,7 @@ Config (calevents.yaml):
 		return err
 	}
 	if statsOnly {
-		cfg.EmitMode = emit.ModeStats
+		cfg.EmitMode = report.ModeStats
 	}
 
 	logger := newLogger(cfg.LogLevel)
@@ -107,43 +108,36 @@ Config (calevents.yaml):
 		"interval", cfg.PollInterval,
 	)
 
-	reader, err := sqlitedb.New(sqlitedb.Options{
-		Path:             cfg.DatabasePath,
-		IncludeCalendars: cfg.IncludeCalendars,
-		ExcludeCalendars: cfg.ExcludeCalendars,
-		Lookback:         cfg.Lookback,
-		Lookahead:        cfg.Lookahead,
+	source, err := sqlitedb.NewSource(sqlitedb.SourceOptions{
+		Reader: sqlitedb.Options{
+			Path:             cfg.DatabasePath,
+			IncludeCalendars: cfg.IncludeCalendars,
+			ExcludeCalendars: cfg.ExcludeCalendars,
+			Lookback:         cfg.Lookback,
+			Lookahead:        cfg.Lookahead,
+		},
+		Watch:         cfg.Watch && !once,
+		WatchDebounce: cfg.WatchDebounce,
+		Logger:        logger,
 	})
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	defer source.Close()
 
 	sink, closeSink := buildSink(cfg, logger)
 	defer closeSink()
 	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "", "kafka", len(cfg.KafkaBrokers) > 0)
 
-	var triggers <-chan struct{}
-	if cfg.Watch && !once {
-		w, err := watch.New(cfg.DatabasePath, cfg.WatchDebounce, logger)
-		if err != nil {
-			logger.Warn("file watcher unavailable, falling back to polling", "error", err)
-		} else {
-			defer w.Close()
-			triggers = w.Events()
-			logger.Debug("file watcher enabled", "path", cfg.DatabasePath, "debounce", cfg.WatchDebounce)
-		}
-	}
-
 	p, err := poller.New(poller.Options{
-		Reader:          reader,
+		Reader:          source,
 		Sink:            sink,
+		Store:           state.FileStore{Path: cfg.StatePath},
 		Logger:          logger,
-		StatePath:       cfg.StatePath,
 		Interval:        cfg.PollInterval,
 		IncludeRemoved:  cfg.IncludeRemoved,
 		EmitOnFirstPoll: cfg.EmitOnFirstPoll,
-		Triggers:        triggers,
+		Triggers:        source.Changes(),
 	})
 	if err != nil {
 		return err
@@ -158,7 +152,7 @@ Config (calevents.yaml):
 	return p.Run(ctx)
 }
 
-func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
+func buildSink(cfg *config.Config, logger *slog.Logger) (poller.Sink, func()) {
 	var (
 		amqpEmitter   *emit.AMQP
 		pubsubEmitter *emit.PubSub
@@ -211,45 +205,45 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 		}
 	}
 
-	if cfg.EmitMode == emit.ModeStats {
-		var emitters []emit.StatsEmitter
+	if cfg.EmitMode == report.ModeStats {
+		var sinks []emit.SummaryPublisher
 		if cfg.EmitStdout {
-			emitters = append(emitters, emit.NewStatsStdout(os.Stdout))
+			sinks = append(sinks, emit.NewStatsStdout(os.Stdout))
 		}
 		if cfg.WebhookURL != "" {
-			emitters = append(emitters, emit.NewStatsWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
+			sinks = append(sinks, emit.NewStatsWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
 			logger.Debug("stats webhook enabled", "url", cfg.WebhookURL)
 		}
 		if amqpEmitter != nil {
-			emitters = append(emitters, amqpEmitter)
+			sinks = append(sinks, amqpEmitter)
 		}
 		if pubsubEmitter != nil {
-			emitters = append(emitters, pubsubEmitter)
+			sinks = append(sinks, pubsubEmitter)
 		}
 		if kafkaEmitter != nil {
-			emitters = append(emitters, kafkaEmitter)
+			sinks = append(sinks, kafkaEmitter)
 		}
-		return emit.StatsSink{Emitters: emitters}, closeSink
+		return emit.StatsSink{Sinks: sinks}, closeSink
 	}
 
-	var emitters []emit.Emitter
+	var sinks []emit.Publisher
 	if cfg.EmitStdout {
-		emitters = append(emitters, emit.NewStdout(os.Stdout))
+		sinks = append(sinks, emit.NewStdout(os.Stdout))
 	}
 	if cfg.WebhookURL != "" {
-		emitters = append(emitters, emit.NewWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
+		sinks = append(sinks, emit.NewWebhook(cfg.WebhookURL, cfg.WebhookTimeout, cfg.WebhookHeaders))
 		logger.Debug("webhook enabled", "url", cfg.WebhookURL)
 	}
 	if amqpEmitter != nil {
-		emitters = append(emitters, amqpEmitter)
+		sinks = append(sinks, amqpEmitter)
 	}
 	if pubsubEmitter != nil {
-		emitters = append(emitters, pubsubEmitter)
+		sinks = append(sinks, pubsubEmitter)
 	}
 	if kafkaEmitter != nil {
-		emitters = append(emitters, kafkaEmitter)
+		sinks = append(sinks, kafkaEmitter)
 	}
-	return emit.Multi{Emitters: emitters}, closeSink
+	return emit.Multi{Sinks: sinks}, closeSink
 }
 
 func newLogger(level string) *slog.Logger {

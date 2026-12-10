@@ -35,8 +35,8 @@ func TestWebhookPostsPayload(t *testing.T) {
 	defer srv.Close()
 
 	wh := NewWebhook(srv.URL, 2*time.Second, map[string]string{"X-Test": "1"})
-	if err := wh.Emit(context.Background(), sampleChanges()); err != nil {
-		t.Fatalf("Emit: %v", err)
+	if err := wh.Publish(context.Background(), sampleChanges()); err != nil {
+		t.Fatalf("Publish: %v", err)
 	}
 	if contentType != "application/json" {
 		t.Errorf("Content-Type = %q", contentType)
@@ -53,7 +53,7 @@ func TestWebhookNon2xx(t *testing.T) {
 	defer srv.Close()
 
 	wh := NewWebhook(srv.URL, 2*time.Second, nil)
-	if err := wh.Emit(context.Background(), sampleChanges()); err == nil {
+	if err := wh.Publish(context.Background(), sampleChanges()); err == nil {
 		t.Fatalf("expected error for non-2xx response")
 	}
 }

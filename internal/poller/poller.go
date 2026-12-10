@@ -9,17 +9,45 @@ import (
 
 	"calevents/internal/calendar"
 	"calevents/internal/diff"
-	"calevents/internal/emit"
 	"calevents/internal/state"
 )
+
+// Sink publishes the changes detected during a poll. Implementations live in
+// the emit package; the poller depends only on this port.
+type Sink interface {
+	Publish(ctx context.Context, changes []diff.Change) error
+}
+
+// Store persists poll state between runs. The bool returned by Load reports
+// whether a previous state existed, so the first poll can establish a baseline.
+type Store interface {
+	Load() (*state.State, bool, error)
+	Save(*state.State) error
+}
+
+// Clock supplies the current time. It exists so poll cycles can be tested
+// deterministically.
+type Clock interface {
+	Now() time.Time
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+
+// discardSink is the default Sink when none is configured.
+type discardSink struct{}
+
+func (discardSink) Publish(context.Context, []diff.Change) error { return nil }
 
 // Poller periodically reads calendars, diffs them against the previous
 // persisted state, and emits detected changes.
 type Poller struct {
 	reader          calendar.Reader
-	sink            emit.Sink
+	sink            Sink
+	store           Store
+	clock           Clock
 	logger          *slog.Logger
-	statePath       string
 	interval        time.Duration
 	includeRemoved  bool
 	emitOnFirstPoll bool
@@ -31,10 +59,12 @@ type Poller struct {
 
 // Options configures a Poller.
 type Options struct {
-	Reader          calendar.Reader
-	Sink            emit.Sink
-	Logger          *slog.Logger
-	StatePath       string
+	Reader calendar.Reader
+	Sink   Sink
+	Store  Store
+	Clock  Clock
+	Logger *slog.Logger
+	// Interval is the polling period. Triggers can shorten it.
 	Interval        time.Duration
 	IncludeRemoved  bool
 	EmitOnFirstPoll bool
@@ -48,7 +78,13 @@ func New(opts Options) (*Poller, error) {
 		return nil, fmt.Errorf("reader is required")
 	}
 	if opts.Sink == nil {
-		opts.Sink = emit.Multi{}
+		opts.Sink = discardSink{}
+	}
+	if opts.Store == nil {
+		return nil, fmt.Errorf("store is required")
+	}
+	if opts.Clock == nil {
+		opts.Clock = realClock{}
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
@@ -56,11 +92,8 @@ func New(opts Options) (*Poller, error) {
 	if opts.Interval <= 0 {
 		return nil, fmt.Errorf("interval must be > 0")
 	}
-	if opts.StatePath == "" {
-		return nil, fmt.Errorf("state path is required")
-	}
 
-	prev, exists, err := state.Load(opts.StatePath)
+	prev, exists, err := opts.Store.Load()
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +101,9 @@ func New(opts Options) (*Poller, error) {
 	return &Poller{
 		reader:          opts.Reader,
 		sink:            opts.Sink,
+		store:           opts.Store,
+		clock:           opts.Clock,
 		logger:          opts.Logger,
-		statePath:       opts.StatePath,
 		interval:        opts.Interval,
 		includeRemoved:  opts.IncludeRemoved,
 		emitOnFirstPoll: opts.EmitOnFirstPoll,
@@ -114,7 +148,7 @@ func (p *Poller) Run(ctx context.Context) error {
 
 // PollOnce performs a single read/diff/emit/save cycle.
 func (p *Poller) PollOnce(ctx context.Context) error {
-	now := time.Now().UTC()
+	now := p.clock.Now().UTC()
 	pollID := strconv.FormatInt(now.UnixNano(), 10)
 
 	snapshot, err := p.reader.Read(ctx)
@@ -152,7 +186,7 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 }
 
 func (p *Poller) save(next *state.State) error {
-	if err := state.Save(p.statePath, next); err != nil {
+	if err := p.store.Save(next); err != nil {
 		return fmt.Errorf("save state: %w", err)
 	}
 	p.state = next

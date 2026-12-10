@@ -3,11 +3,13 @@ package emit
 import (
 	"context"
 	"testing"
+
+	"calevents/internal/report"
 )
 
 var (
-	_ Emitter      = (*AMQP)(nil)
-	_ StatsEmitter = (*AMQP)(nil)
+	_ Publisher        = (*AMQP)(nil)
+	_ SummaryPublisher = (*AMQP)(nil)
 )
 
 func testAMQPOptions() AMQPOptions {
@@ -24,11 +26,11 @@ func TestAMQPSkipsEmpty(t *testing.T) {
 	a := NewAMQP(testAMQPOptions())
 	defer a.Close()
 
-	if err := a.Emit(context.Background(), nil); err != nil {
-		t.Fatalf("Emit with no changes should not connect or fail: %v", err)
+	if err := a.Publish(context.Background(), nil); err != nil {
+		t.Fatalf("Publish with no changes should not connect or fail: %v", err)
 	}
-	if err := a.EmitSummary(context.Background(), Summary{}); err != nil {
-		t.Fatalf("EmitSummary with no changes should not connect or fail: %v", err)
+	if err := a.PublishSummary(context.Background(), report.Summary{}); err != nil {
+		t.Fatalf("PublishSummary with no changes should not connect or fail: %v", err)
 	}
 }
 

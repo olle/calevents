@@ -3,22 +3,24 @@ package emit
 import (
 	"context"
 	"testing"
+
+	"calevents/internal/report"
 )
 
 var (
-	_ Emitter      = (*PubSub)(nil)
-	_ StatsEmitter = (*PubSub)(nil)
+	_ Publisher        = (*PubSub)(nil)
+	_ SummaryPublisher = (*PubSub)(nil)
 )
 
 func TestPubSubSkipsEmpty(t *testing.T) {
 	p := NewPubSub(PubSubOptions{Project: "demo", Topic: "calevents"})
 	defer p.Close()
 
-	if err := p.Emit(context.Background(), nil); err != nil {
-		t.Fatalf("Emit with no changes should not connect or fail: %v", err)
+	if err := p.Publish(context.Background(), nil); err != nil {
+		t.Fatalf("Publish with no changes should not connect or fail: %v", err)
 	}
-	if err := p.EmitSummary(context.Background(), Summary{}); err != nil {
-		t.Fatalf("EmitSummary with no changes should not connect or fail: %v", err)
+	if err := p.PublishSummary(context.Background(), report.Summary{}); err != nil {
+		t.Fatalf("PublishSummary with no changes should not connect or fail: %v", err)
 	}
 }
 
