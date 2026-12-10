@@ -23,6 +23,7 @@ macOS Calendar stores events locally, but reacting to changes is surprisingly aw
 - **Webhook-ready** — POST a batch of changes (or stats) per poll.
 - **AMQP bridge** — publish each change (or stats summary) straight to a RabbitMQ queue.
 - **Pub/Sub bridge** — publish each change (or stats summary) to a Google Cloud Pub/Sub topic.
+- **Kafka bridge** — publish each change (or stats summary) to a Kafka topic.
 - **Pure Go** — builds with `CGO_ENABLED=0`.
 
 ## Quick start
@@ -97,6 +98,15 @@ webhook_headers:
 # pubsub_topic: calevents
 # pubsub_ordering_key: ""            # optional message ordering
 # pubsub_credentials_file: ""        # empty = application default credentials
+
+# Optional Kafka bridge (disabled unless kafka_brokers is set).
+# The topic must already exist; see the Kafka section below.
+# kafka_brokers: ["localhost:9092"]
+# kafka_topic: calevents
+# kafka_client_id: calevents
+# kafka_username: ""                 # optional SASL/PLAIN
+# kafka_password: ""
+# kafka_tls: false
 
 # Scheduling
 poll_interval: 30s  # regular poll / safety net
@@ -247,6 +257,56 @@ The demo drives the emulator through its REST API at <http://localhost:8085>.
 Set `PUBSUB_EMULATOR_HOST` (default `localhost:8085`) to point `calevents`
 directly at the emulator instead of production.
 
+### Kafka bridge
+
+The Kafka bridge is **optional** and disabled by default. It activates only when
+`kafka_brokers` is non-empty; all other `kafka_*` keys are ignored while it is
+empty.
+
+```yaml
+kafka_brokers: ["localhost:9092"]
+# Everything below is optional and shows the defaults:
+kafka_topic: calevents
+kafka_client_id: calevents
+kafka_username: ""
+kafka_password: ""
+kafka_tls: false
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `kafka_brokers` | `[]` | Bootstrap servers as a list of `host:port` entries. Non-empty enables the bridge. |
+| `kafka_topic` | `calevents` | Target topic. Required (non-empty) when the bridge is enabled. The topic must already exist — it is not created. |
+| `kafka_client_id` | `calevents` | Client ID sent to the brokers. |
+| `kafka_username` | `""` | Optional username. When set, the bridge authenticates with SASL/PLAIN. |
+| `kafka_password` | `""` | Password for SASL/PLAIN (used with `kafka_username`). |
+| `kafka_tls` | `false` | Enable TLS for broker connections. |
+
+In `changes` mode each change is published as its own JSON message; message
+headers carry `type`, `event_id`, and `poll_id`, and the message key is the
+calendar name so a calendar's changes stay ordered within a partition. In
+`stats` mode the summary is a single message with a `type` header of `stats`.
+Produce requests wait for all in-sync replicas (`acks=all`). The writer is
+created lazily and re-established automatically after failures. If a publish
+fails, state is not advanced, so the change is retried on the next poll
+(at-least-once delivery).
+
+#### Try it with Docker
+
+The optional `docker-compose.yml` also runs a single-node Apache Kafka broker
+(KRaft, under the `kafka` profile). A demo publishes a synthetic calendar change
+to a topic and reads it back from the beginning — no real Calendar or Kafka
+cluster required.
+
+```sh
+make kafka-up     # start Kafka in Docker (PLAINTEXT on :9092)
+make demo-kafka   # create a topic, publish changes, read them back
+make kafka-down   # stop and remove the Kafka container
+```
+
+The demo talks to the broker at `localhost:9092` and uses the `kafka-*` tools
+inside the container to create the topic and consume the messages.
+
 ## How it works
 
 ```text
@@ -321,6 +381,9 @@ make down          # stop RabbitMQ
 make pubsub-up     # start the Pub/Sub emulator in Docker
 make demo-pubsub   # Pub/Sub publish/pull demo (self-contained)
 make pubsub-down   # stop the Pub/Sub emulator
+make kafka-up      # start Kafka in Docker
+make demo-kafka    # Kafka publish/consume demo (self-contained)
+make kafka-down    # stop Kafka
 ```
 
 The SQLite reader uses `modernc.org/sqlite`, so normal `go build` / `CGO_ENABLED=0` builds work.

@@ -69,6 +69,14 @@ Config (calevents.yaml):
   pubsub_ordering_key: ""                    # optional message ordering
   pubsub_credentials_file: ""                # empty = application default creds
 
+  # Kafka bridge (optional; disabled unless kafka_brokers is set)
+  kafka_brokers: ["localhost:9092"]          # bootstrap servers (host:port)
+  kafka_topic: calevents                     # must already exist
+  kafka_client_id: calevents
+  kafka_username: ""                         # optional SASL/PLAIN
+  kafka_password: ""
+  kafka_tls: false
+
   # Scheduling
   poll_interval: 30s
   watch: true                               # poll immediately on Calendar DB changes`)
@@ -113,7 +121,7 @@ Config (calevents.yaml):
 
 	sink, closeSink := buildSink(cfg, logger)
 	defer closeSink()
-	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "")
+	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "", "kafka", len(cfg.KafkaBrokers) > 0)
 
 	var triggers <-chan struct{}
 	if cfg.Watch && !once {
@@ -154,6 +162,7 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 	var (
 		amqpEmitter   *emit.AMQP
 		pubsubEmitter *emit.PubSub
+		kafkaEmitter  *emit.Kafka
 		closers       []func()
 	)
 
@@ -182,6 +191,19 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 		closers = append(closers, func() { _ = pubsubEmitter.Close() })
 		logger.Debug("pubsub bridge enabled", "project", cfg.PubSubProject, "topic", cfg.PubSubTopic)
 	}
+	if len(cfg.KafkaBrokers) > 0 {
+		kafkaEmitter = emit.NewKafka(emit.KafkaOptions{
+			Brokers:  cfg.KafkaBrokers,
+			Topic:    cfg.KafkaTopic,
+			ClientID: cfg.KafkaClientID,
+			Username: cfg.KafkaUsername,
+			Password: cfg.KafkaPassword,
+			TLS:      cfg.KafkaTLS,
+			Logger:   logger,
+		})
+		closers = append(closers, func() { _ = kafkaEmitter.Close() })
+		logger.Debug("kafka bridge enabled", "brokers", cfg.KafkaBrokers, "topic", cfg.KafkaTopic)
+	}
 
 	closeSink := func() {
 		for _, close := range closers {
@@ -204,6 +226,9 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 		if pubsubEmitter != nil {
 			emitters = append(emitters, pubsubEmitter)
 		}
+		if kafkaEmitter != nil {
+			emitters = append(emitters, kafkaEmitter)
+		}
 		return emit.StatsSink{Emitters: emitters}, closeSink
 	}
 
@@ -220,6 +245,9 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 	}
 	if pubsubEmitter != nil {
 		emitters = append(emitters, pubsubEmitter)
+	}
+	if kafkaEmitter != nil {
+		emitters = append(emitters, kafkaEmitter)
 	}
 	return emit.Multi{Emitters: emitters}, closeSink
 }
