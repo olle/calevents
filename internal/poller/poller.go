@@ -25,6 +25,16 @@ type Store interface {
 	Save(*state.State) error
 }
 
+// Clock supplies the current time. It exists so poll cycles can be tested
+// deterministically.
+type Clock interface {
+	Now() time.Time
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+
 // discardSink is the default Sink when none is configured.
 type discardSink struct{}
 
@@ -36,6 +46,7 @@ type Poller struct {
 	reader          calendar.Reader
 	sink            Sink
 	store           Store
+	clock           Clock
 	logger          *slog.Logger
 	interval        time.Duration
 	includeRemoved  bool
@@ -51,6 +62,7 @@ type Options struct {
 	Reader calendar.Reader
 	Sink   Sink
 	Store  Store
+	Clock  Clock
 	Logger *slog.Logger
 	// Interval is the polling period. Triggers can shorten it.
 	Interval        time.Duration
@@ -71,6 +83,9 @@ func New(opts Options) (*Poller, error) {
 	if opts.Store == nil {
 		return nil, fmt.Errorf("store is required")
 	}
+	if opts.Clock == nil {
+		opts.Clock = realClock{}
+	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
@@ -87,6 +102,7 @@ func New(opts Options) (*Poller, error) {
 		reader:          opts.Reader,
 		sink:            opts.Sink,
 		store:           opts.Store,
+		clock:           opts.Clock,
 		logger:          opts.Logger,
 		interval:        opts.Interval,
 		includeRemoved:  opts.IncludeRemoved,
@@ -132,7 +148,7 @@ func (p *Poller) Run(ctx context.Context) error {
 
 // PollOnce performs a single read/diff/emit/save cycle.
 func (p *Poller) PollOnce(ctx context.Context) error {
-	now := time.Now().UTC()
+	now := p.clock.Now().UTC()
 	pollID := strconv.FormatInt(now.UnixNano(), 10)
 
 	snapshot, err := p.reader.Read(ctx)

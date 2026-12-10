@@ -12,6 +12,7 @@ import (
 	"github.com/segmentio/kafka-go/sasl/plain"
 
 	"calevents/internal/diff"
+	"calevents/internal/report"
 )
 
 // KafkaOptions configures the Kafka bridge.
@@ -93,7 +94,7 @@ func (k *Kafka) Publish(ctx context.Context, changes []diff.Change) error {
 }
 
 // PublishSummary publishes an aggregate stats summary as a single JSON message.
-func (k *Kafka) PublishSummary(ctx context.Context, summary Summary) error {
+func (k *Kafka) PublishSummary(ctx context.Context, summary report.Summary) error {
 	if summary.Total == 0 {
 		return nil
 	}
@@ -114,7 +115,7 @@ func (k *Kafka) PublishSummary(ctx context.Context, summary Summary) error {
 		Value: body,
 		Time:  summary.DetectedAt,
 		Headers: []kafka.Header{
-			{Key: "type", Value: []byte(ModeStats)},
+			{Key: "type", Value: []byte(report.ModeStats)},
 			{Key: "poll_id", Value: []byte(summary.PollID)},
 		},
 	}

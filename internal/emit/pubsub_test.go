@@ -3,6 +3,8 @@ package emit
 import (
 	"context"
 	"testing"
+
+	"calevents/internal/report"
 )
 
 var (
@@ -17,7 +19,7 @@ func TestPubSubSkipsEmpty(t *testing.T) {
 	if err := p.Publish(context.Background(), nil); err != nil {
 		t.Fatalf("Publish with no changes should not connect or fail: %v", err)
 	}
-	if err := p.PublishSummary(context.Background(), Summary{}); err != nil {
+	if err := p.PublishSummary(context.Background(), report.Summary{}); err != nil {
 		t.Fatalf("PublishSummary with no changes should not connect or fail: %v", err)
 	}
 }

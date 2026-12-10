@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -10,6 +11,10 @@ import (
 	"calevents/internal/diff"
 	"calevents/internal/state"
 )
+
+type fakeClock struct{ t time.Time }
+
+func (c fakeClock) Now() time.Time { return c.t }
 
 var (
 	_ Sink  = (*recordingSink)(nil)
@@ -194,6 +199,28 @@ func TestPollOnceRetriesWhenPublishFails(t *testing.T) {
 	}
 	if store.saves != 1 {
 		t.Fatalf("saves = %d, want 1 after successful retry", store.saves)
+	}
+}
+
+func TestPollOnceUsesClock(t *testing.T) {
+	fixed := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	store := &memStore{state: state.New(), exists: true}
+	sink := &recordingSink{}
+	p := newTestPoller(t, fakeReader{snapshot: snapshot(event("1", "a"))}, sink, store,
+		func(o *Options) { o.Clock = fakeClock{t: fixed} })
+
+	if err := p.PollOnce(context.Background()); err != nil {
+		t.Fatalf("PollOnce: %v", err)
+	}
+	if len(sink.calls) != 1 || len(sink.calls[0]) != 1 {
+		t.Fatalf("calls = %+v, want one poll of one change", sink.calls)
+	}
+	got := sink.calls[0][0]
+	if !got.DetectedAt.Equal(fixed) {
+		t.Errorf("DetectedAt = %s, want %s", got.DetectedAt, fixed)
+	}
+	if want := strconv.FormatInt(fixed.UnixNano(), 10); got.PollID != want {
+		t.Errorf("PollID = %q, want %q", got.PollID, want)
 	}
 }
 

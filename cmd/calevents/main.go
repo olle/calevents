@@ -14,8 +14,8 @@ import (
 	"calevents/internal/config"
 	"calevents/internal/emit"
 	"calevents/internal/poller"
+	"calevents/internal/report"
 	"calevents/internal/state"
-	"calevents/internal/watch"
 )
 
 // version is overridable at build time with -ldflags "-X main.version=...".
@@ -98,7 +98,7 @@ Config (calevents.yaml):
 		return err
 	}
 	if statsOnly {
-		cfg.EmitMode = emit.ModeStats
+		cfg.EmitMode = report.ModeStats
 	}
 
 	logger := newLogger(cfg.LogLevel)
@@ -108,43 +108,36 @@ Config (calevents.yaml):
 		"interval", cfg.PollInterval,
 	)
 
-	reader, err := sqlitedb.New(sqlitedb.Options{
-		Path:             cfg.DatabasePath,
-		IncludeCalendars: cfg.IncludeCalendars,
-		ExcludeCalendars: cfg.ExcludeCalendars,
-		Lookback:         cfg.Lookback,
-		Lookahead:        cfg.Lookahead,
+	source, err := sqlitedb.NewSource(sqlitedb.SourceOptions{
+		Reader: sqlitedb.Options{
+			Path:             cfg.DatabasePath,
+			IncludeCalendars: cfg.IncludeCalendars,
+			ExcludeCalendars: cfg.ExcludeCalendars,
+			Lookback:         cfg.Lookback,
+			Lookahead:        cfg.Lookahead,
+		},
+		Watch:         cfg.Watch && !once,
+		WatchDebounce: cfg.WatchDebounce,
+		Logger:        logger,
 	})
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	defer source.Close()
 
 	sink, closeSink := buildSink(cfg, logger)
 	defer closeSink()
 	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "", "kafka", len(cfg.KafkaBrokers) > 0)
 
-	var triggers <-chan struct{}
-	if cfg.Watch && !once {
-		w, err := watch.New(cfg.DatabasePath, cfg.WatchDebounce, logger)
-		if err != nil {
-			logger.Warn("file watcher unavailable, falling back to polling", "error", err)
-		} else {
-			defer w.Close()
-			triggers = w.Events()
-			logger.Debug("file watcher enabled", "path", cfg.DatabasePath, "debounce", cfg.WatchDebounce)
-		}
-	}
-
 	p, err := poller.New(poller.Options{
-		Reader:          reader,
+		Reader:          source,
 		Sink:            sink,
 		Store:           state.FileStore{Path: cfg.StatePath},
 		Logger:          logger,
 		Interval:        cfg.PollInterval,
 		IncludeRemoved:  cfg.IncludeRemoved,
 		EmitOnFirstPoll: cfg.EmitOnFirstPoll,
-		Triggers:        triggers,
+		Triggers:        source.Changes(),
 	})
 	if err != nil {
 		return err
@@ -212,7 +205,7 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (poller.Sink, func()) {
 		}
 	}
 
-	if cfg.EmitMode == emit.ModeStats {
+	if cfg.EmitMode == report.ModeStats {
 		var sinks []emit.SummaryPublisher
 		if cfg.EmitStdout {
 			sinks = append(sinks, emit.NewStatsStdout(os.Stdout))

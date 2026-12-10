@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"calevents/internal/diff"
+	"calevents/internal/report"
 )
 
 // PubSubOptions configures the Google Cloud Pub/Sub bridge.
@@ -79,7 +80,7 @@ func (p *PubSub) Publish(ctx context.Context, changes []diff.Change) error {
 }
 
 // PublishSummary publishes an aggregate stats summary as a single JSON message.
-func (p *PubSub) PublishSummary(ctx context.Context, summary Summary) error {
+func (p *PubSub) PublishSummary(ctx context.Context, summary report.Summary) error {
 	if summary.Total == 0 {
 		return nil
 	}
@@ -95,7 +96,7 @@ func (p *PubSub) PublishSummary(ctx context.Context, summary Summary) error {
 	if err != nil {
 		return fmt.Errorf("marshal summary: %w", err)
 	}
-	result := p.topic.Publish(ctx, p.message(body, map[string]string{"type": ModeStats}))
+	result := p.topic.Publish(ctx, p.message(body, map[string]string{"type": report.ModeStats}))
 	return p.await(ctx, []*pubsub.PublishResult{result}, "summary")
 }
 

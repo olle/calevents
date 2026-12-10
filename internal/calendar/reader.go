@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -17,4 +18,15 @@ type Snapshot struct {
 // poller, diff, or emitter layers.
 type Reader interface {
 	Read(ctx context.Context) (Snapshot, error)
+}
+
+// Source is a Reader that owns resources and must be closed.
+type Source interface {
+	Reader
+	io.Closer
+}
+
+// Notifier optionally signals when a source may have new data available.
+type Notifier interface {
+	Changes() <-chan struct{}
 }

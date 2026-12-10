@@ -10,6 +10,7 @@ import (
 	"github.com/rabbitmq/amqp091-go"
 
 	"calevents/internal/diff"
+	"calevents/internal/report"
 )
 
 // AMQPOptions configures the AMQP bridge.
@@ -95,7 +96,7 @@ func (a *AMQP) Publish(ctx context.Context, changes []diff.Change) error {
 }
 
 // PublishSummary publishes an aggregate stats summary as a single JSON message.
-func (a *AMQP) PublishSummary(ctx context.Context, summary Summary) error {
+func (a *AMQP) PublishSummary(ctx context.Context, summary report.Summary) error {
 	if summary.Total == 0 {
 		return nil
 	}
@@ -115,7 +116,7 @@ func (a *AMQP) PublishSummary(ctx context.Context, summary Summary) error {
 		ContentType:  "application/json",
 		DeliveryMode: a.deliveryMode(),
 		Timestamp:    summary.DetectedAt,
-		Type:         ModeStats,
+		Type:         report.ModeStats,
 		MessageId:    summary.PollID,
 		Body:         body,
 	}
