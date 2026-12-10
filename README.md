@@ -387,3 +387,8 @@ make kafka-down    # stop Kafka
 ```
 
 The SQLite reader uses `modernc.org/sqlite`, so normal `go build` / `CGO_ENABLED=0` builds work.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE)
+for copyright attribution. Third-party dependencies retain their own licenses.
