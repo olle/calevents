@@ -8,8 +8,12 @@ import (
 	"calevents/internal/diff"
 )
 
-// ModeStats is the emit mode that publishes only aggregate change counts.
-const ModeStats = "stats"
+const (
+	// ModeChanges publishes each detected change individually.
+	ModeChanges = "changes"
+	// ModeStats publishes only aggregate change counts.
+	ModeStats = "stats"
+)
 
 // CalendarStats holds the change counts for a single calendar.
 type CalendarStats struct {

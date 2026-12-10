@@ -29,8 +29,8 @@ func TestDefaultsWithoutFile(t *testing.T) {
 	if cfg.WebhookTimeout != 10*time.Second {
 		t.Errorf("WebhookTimeout = %s, want 10s", cfg.WebhookTimeout)
 	}
-	if cfg.EmitMode != "changes" {
-		t.Errorf("EmitMode = %q, want changes", cfg.EmitMode)
+	if len(cfg.EmitModes) != 1 || cfg.EmitModes[0] != "changes" {
+		t.Errorf("EmitModes = %v, want [changes]", cfg.EmitModes)
 	}
 	if cfg.LogLevel != "info" {
 		t.Errorf("LogLevel = %q, want info", cfg.LogLevel)
@@ -115,8 +115,60 @@ func TestEmitModeStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.EmitMode != "stats" {
-		t.Errorf("EmitMode = %q, want stats", cfg.EmitMode)
+	if len(cfg.EmitModes) != 1 || cfg.EmitModes[0] != "stats" {
+		t.Errorf("EmitModes = %v, want [stats]", cfg.EmitModes)
+	}
+}
+
+func TestEmitModesList(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "emit_modes: [changes, stats]\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.EmitModes) != 2 || cfg.EmitModes[0] != "changes" || cfg.EmitModes[1] != "stats" {
+		t.Errorf("EmitModes = %v, want [changes stats]", cfg.EmitModes)
+	}
+}
+
+func TestEmitModeListLegacyKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "emit_mode: [Stats, CHANGES]\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.EmitModes) != 2 || cfg.EmitModes[0] != "stats" || cfg.EmitModes[1] != "changes" {
+		t.Errorf("EmitModes = %v, want [stats changes]", cfg.EmitModes)
+	}
+}
+
+func TestEmitModesDeduplicates(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "emit_modes: [stats, stats, changes]\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.EmitModes) != 2 || cfg.EmitModes[0] != "stats" || cfg.EmitModes[1] != "changes" {
+		t.Errorf("EmitModes = %v, want [stats changes]", cfg.EmitModes)
+	}
+}
+
+func TestEmitModesEmpty(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "emit_modes: []\n")
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for empty emit_modes")
 	}
 }
 

@@ -24,12 +24,15 @@ lookahead: 0s
 include_calendars: []
 exclude_calendars: []
 
-# What to publish:
+# What to publish. A single mode or a list; both may be enabled at once.
 #   changes = one detailed event per change (default)
 #   stats   = only per-calendar counts of added/updated/removed
-emit_mode: changes
+emit_mode: [changes]
+# emit_mode: [changes, stats]
+# emit_modes: [changes, stats]   # plural alias, same meaning
 
-# Emit on stdout (detailed events in "changes" mode, one summary line in "stats").
+# Emit on stdout (detailed events in "changes", one summary line in "stats";
+# both when both modes are enabled).
 emit_stdout: true
 
 # The first poll establishes a baseline and emits nothing unless this is true.

@@ -57,6 +57,8 @@ Get only per-calendar counts:
 ./bin/calevents -stats
 ```
 
+`-stats` overrides the configured modes to `stats` only.
+
 ## Configuration
 
 CalEvents loads `./calevents.yaml` by default. If no config file is present, built-in defaults are used.
@@ -70,8 +72,8 @@ exclude_calendars: ["Birthdays"]
 lookback: 168h      # 7 days back
 lookahead: 720h     # 30 days ahead
 
-# What to emit
-emit_mode: changes  # changes | stats
+# What to emit: any of changes, stats. A scalar or a list; enable both at once.
+emit_mode: [changes]  # e.g. [changes, stats]
 emit_on_first_poll: true
 include_removed: true
 emit_stdout: true
@@ -123,7 +125,12 @@ See [`config.example.yaml`](config.example.yaml) for the full template.
 
 ## Output
 
-### Change mode (`emit_mode: changes`)
+Enable one or both modes with `emit_mode: [changes, stats]`. Messages are
+self-describing, so both can share a destination: change messages carry a
+`type` of `added`, `updated`, or `removed`, while stats summaries carry
+`"mode": "stats"`.
+
+### Change mode (`changes`)
 
 Each detected change is emitted as one JSON line to stdout:
 
@@ -148,7 +155,7 @@ Webhook payload (changes mode):
 }
 ```
 
-### Stats mode (`emit_mode: stats`)
+### Stats mode (`stats`)
 
 Emits one summary object per poll with changes:
 
