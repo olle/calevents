@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help build run demo up down demo-amqp test fmt vet clean
+.PHONY: help build run demo up down demo-amqp pubsub-up pubsub-down demo-pubsub test fmt vet clean
 
 help: ## Show available targets
 	@echo "Usage: make <target>"
@@ -30,6 +30,16 @@ down: ## Stop and remove the RabbitMQ container (volume is kept)
 
 demo-amqp: build up ## Publish and read back a change via RabbitMQ (self-contained)
 	./scripts/demo-amqp.sh
+
+pubsub-up: ## Start the Google Cloud Pub/Sub emulator in Docker
+	$(COMPOSE) --profile pubsub up -d pubsub-emulator
+	@echo "Pub/Sub emulator listening on localhost:8085"
+
+pubsub-down: ## Stop and remove the Pub/Sub emulator container
+	$(COMPOSE) --profile pubsub rm -sf pubsub-emulator
+
+demo-pubsub: build pubsub-up ## Publish and read back a change via Pub/Sub (self-contained)
+	./scripts/demo-pubsub.sh
 
 test: ## Run the test suite
 	go test ./...

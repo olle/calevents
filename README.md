@@ -22,6 +22,7 @@ macOS Calendar stores events locally, but reacting to changes is surprisingly aw
 - **Script-friendly output** — NDJSON on stdout, logs on stderr.
 - **Webhook-ready** — POST a batch of changes (or stats) per poll.
 - **AMQP bridge** — publish each change (or stats summary) straight to a RabbitMQ queue.
+- **Pub/Sub bridge** — publish each change (or stats summary) to a Google Cloud Pub/Sub topic.
 - **Pure Go** — builds with `CGO_ENABLED=0`.
 
 ## Quick start
@@ -89,6 +90,13 @@ webhook_headers:
 # amqp_declare_queue: true
 # amqp_queue_durable: true
 # amqp_persistent: true
+
+# Optional Google Cloud Pub/Sub bridge (disabled unless pubsub_project is set).
+# The topic must already exist; see the Pub/Sub section below.
+# pubsub_project: "my-gcp-project"
+# pubsub_topic: calevents
+# pubsub_ordering_key: ""            # optional message ordering
+# pubsub_credentials_file: ""        # empty = application default credentials
 
 # Scheduling
 poll_interval: 30s  # regular poll / safety net
@@ -195,6 +203,50 @@ make down        # stop and remove the container (volume is kept)
 The management UI is at <http://localhost:15672> (`guest`/`guest`), where you can
 inspect the `calevents-demo` exchange, queue, and messages.
 
+### Pub/Sub bridge
+
+The Pub/Sub bridge is **optional** and disabled by default. It activates only
+when `pubsub_project` is set; all other `pubsub_*` keys are ignored while it is
+empty.
+
+```yaml
+pubsub_project: "my-gcp-project"
+# Everything below is optional and shows the defaults:
+pubsub_topic: calevents
+pubsub_ordering_key: ""
+pubsub_credentials_file: ""
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `pubsub_project` | `""` | GCP project ID. Setting it enables the bridge. |
+| `pubsub_topic` | `calevents` | Target topic. Required (non-empty) when the bridge is enabled. The topic must already exist — it is not created. |
+| `pubsub_ordering_key` | `""` | Optional message ordering key. When set, messages carrying the key are delivered in order, and the topic must have message ordering enabled. Leave empty to let Pub/Sub order messages arbitrarily. |
+| `pubsub_credentials_file` | `""` | Optional service account JSON key (supports `~`). Empty uses Application Default Credentials. Unnecessary when `PUBSUB_EMULATOR_HOST` points at the emulator. |
+
+In `changes` mode each change is published as its own JSON message carrying
+`type` and `event_id` attributes; in `stats` mode the summary is a single
+message with a `type` attribute of `stats`. The client is opened lazily and
+re-established automatically after failures. If a publish fails, state is not
+advanced, so the change is retried on the next poll (at-least-once delivery).
+
+#### Try it with Docker
+
+The optional `docker-compose.yml` also runs the Google Cloud Pub/Sub emulator
+(under the `pubsub` profile). A demo publishes a synthetic calendar change to a
+topic and pulls it back from a subscription — no real Calendar or GCP access
+required.
+
+```sh
+make pubsub-up     # start the Pub/Sub emulator (gRPC + REST on :8085)
+make demo-pubsub   # create a topic/subscription, publish a change, pull it back
+make pubsub-down   # stop and remove the emulator container
+```
+
+The demo drives the emulator through its REST API at <http://localhost:8085>.
+Set `PUBSUB_EMULATOR_HOST` (default `localhost:8085`) to point `calevents`
+directly at the emulator instead of production.
+
 ## How it works
 
 ```text
@@ -266,6 +318,9 @@ make demo          # change detection against a copy of your real Calendar DB
 make up            # start RabbitMQ in Docker
 make demo-amqp     # AMQP publish/consume demo (self-contained)
 make down          # stop RabbitMQ
+make pubsub-up     # start the Pub/Sub emulator in Docker
+make demo-pubsub   # Pub/Sub publish/pull demo (self-contained)
+make pubsub-down   # stop the Pub/Sub emulator
 ```
 
 The SQLite reader uses `modernc.org/sqlite`, so normal `go build` / `CGO_ENABLED=0` builds work.

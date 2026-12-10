@@ -63,6 +63,12 @@ Config (calevents.yaml):
   amqp_queue_durable: true
   amqp_persistent: true
 
+  # Google Cloud Pub/Sub bridge (optional; disabled unless pubsub_project is set)
+  pubsub_project: "my-gcp-project"
+  pubsub_topic: calevents                    # must already exist
+  pubsub_ordering_key: ""                    # optional message ordering
+  pubsub_credentials_file: ""                # empty = application default creds
+
   # Scheduling
   poll_interval: 30s
   watch: true                               # poll immediately on Calendar DB changes`)
@@ -107,7 +113,7 @@ Config (calevents.yaml):
 
 	sink, closeSink := buildSink(cfg, logger)
 	defer closeSink()
-	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "")
+	logger.Debug("emit mode", "mode", cfg.EmitMode, "webhook", cfg.WebhookURL != "", "amqp", cfg.AMQPURL != "", "pubsub", cfg.PubSubProject != "")
 
 	var triggers <-chan struct{}
 	if cfg.Watch && !once {
@@ -145,7 +151,12 @@ Config (calevents.yaml):
 }
 
 func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
-	var amqpEmitter *emit.AMQP
+	var (
+		amqpEmitter   *emit.AMQP
+		pubsubEmitter *emit.PubSub
+		closers       []func()
+	)
+
 	if cfg.AMQPURL != "" {
 		amqpEmitter = emit.NewAMQP(emit.AMQPOptions{
 			URL:          cfg.AMQPURL,
@@ -157,11 +168,24 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 			Persistent:   cfg.AMQPPersistent,
 			Logger:       logger,
 		})
+		closers = append(closers, func() { _ = amqpEmitter.Close() })
 		logger.Debug("amqp bridge enabled", "url", cfg.AMQPURL, "queue", cfg.AMQPQueue, "exchange", cfg.AMQPExchange)
 	}
+	if cfg.PubSubProject != "" {
+		pubsubEmitter = emit.NewPubSub(emit.PubSubOptions{
+			Project:         cfg.PubSubProject,
+			Topic:           cfg.PubSubTopic,
+			OrderingKey:     cfg.PubSubOrderingKey,
+			CredentialsFile: cfg.PubSubCredentials,
+			Logger:          logger,
+		})
+		closers = append(closers, func() { _ = pubsubEmitter.Close() })
+		logger.Debug("pubsub bridge enabled", "project", cfg.PubSubProject, "topic", cfg.PubSubTopic)
+	}
+
 	closeSink := func() {
-		if amqpEmitter != nil {
-			_ = amqpEmitter.Close()
+		for _, close := range closers {
+			close()
 		}
 	}
 
@@ -177,6 +201,9 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 		if amqpEmitter != nil {
 			emitters = append(emitters, amqpEmitter)
 		}
+		if pubsubEmitter != nil {
+			emitters = append(emitters, pubsubEmitter)
+		}
 		return emit.StatsSink{Emitters: emitters}, closeSink
 	}
 
@@ -190,6 +217,9 @@ func buildSink(cfg *config.Config, logger *slog.Logger) (emit.Sink, func()) {
 	}
 	if amqpEmitter != nil {
 		emitters = append(emitters, amqpEmitter)
+	}
+	if pubsubEmitter != nil {
+		emitters = append(emitters, pubsubEmitter)
 	}
 	return emit.Multi{Emitters: emitters}, closeSink
 }
