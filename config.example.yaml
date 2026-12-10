@@ -81,5 +81,27 @@ webhook_headers: {}
 # amqp_queue_durable: true
 # amqp_persistent: true
 
+# Optional Google Cloud Pub/Sub bridge. The bridge is disabled unless
+# pubsub_project is set; everything below is ignored while it is empty.
+#
+# Messages are JSON. In `changes` mode each change is one message; in `stats`
+# mode the summary is one message. Delivery is at-least-once: a failed publish
+# leaves state unadvanced, so the poll is retried. The topic must already exist
+# (it is not created).
+# pubsub_project: "my-gcp-project"
+#
+# Target topic. Required (non-empty) when the bridge is enabled.
+# pubsub_topic: calevents
+#
+# Optional message ordering key. When set, messages carrying the key are
+# delivered in order, and the topic must have message ordering enabled. Leave
+# empty to let Pub/Sub order messages arbitrarily.
+# pubsub_ordering_key: ""
+#
+# Optional service account JSON key (supports ~). Leave empty to use
+# Application Default Credentials. Not needed when PUBSUB_EMULATOR_HOST points
+# at the emulator.
+# pubsub_credentials_file: ""
+
 # debug | info | warn | error
 log_level: info

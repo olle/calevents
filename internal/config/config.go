@@ -17,30 +17,34 @@ const DefaultConfigFile = "calevents.yaml"
 
 // Config is the fully resolved runtime configuration.
 type Config struct {
-	PollInterval     time.Duration
-	DatabasePath     string
-	StatePath        string
-	Lookback         time.Duration
-	Lookahead        time.Duration
-	IncludeCalendars []string
-	ExcludeCalendars []string
-	EmitMode         string
-	EmitStdout       bool
-	EmitOnFirstPoll  bool
-	IncludeRemoved   bool
-	Watch            bool
-	WatchDebounce    time.Duration
-	WebhookURL       string
-	WebhookTimeout   time.Duration
-	WebhookHeaders   map[string]string
-	AMQPURL          string
-	AMQPExchange     string
-	AMQPRoutingKey   string
-	AMQPQueue        string
-	AMQPDeclareQueue bool
-	AMQPQueueDurable bool
-	AMQPPersistent   bool
-	LogLevel         string
+	PollInterval      time.Duration
+	DatabasePath      string
+	StatePath         string
+	Lookback          time.Duration
+	Lookahead         time.Duration
+	IncludeCalendars  []string
+	ExcludeCalendars  []string
+	EmitMode          string
+	EmitStdout        bool
+	EmitOnFirstPoll   bool
+	IncludeRemoved    bool
+	Watch             bool
+	WatchDebounce     time.Duration
+	WebhookURL        string
+	WebhookTimeout    time.Duration
+	WebhookHeaders    map[string]string
+	AMQPURL           string
+	AMQPExchange      string
+	AMQPRoutingKey    string
+	AMQPQueue         string
+	AMQPDeclareQueue  bool
+	AMQPQueueDurable  bool
+	AMQPPersistent    bool
+	PubSubProject     string
+	PubSubTopic       string
+	PubSubOrderingKey string
+	PubSubCredentials string
+	LogLevel          string
 }
 
 // Duration unmarshals strings such as "60s" or "5m" from YAML.
@@ -89,6 +93,10 @@ type fileConfig struct {
 	AMQPDeclareQueue *bool             `yaml:"amqp_declare_queue"`
 	AMQPQueueDurable *bool             `yaml:"amqp_queue_durable"`
 	AMQPPersistent   *bool             `yaml:"amqp_persistent"`
+	PubSubProject    *string           `yaml:"pubsub_project"`
+	PubSubTopic      *string           `yaml:"pubsub_topic"`
+	PubSubOrdering   *string           `yaml:"pubsub_ordering_key"`
+	PubSubCredsFile  *string           `yaml:"pubsub_credentials_file"`
 	LogLevel         *string           `yaml:"log_level"`
 }
 
@@ -135,6 +143,7 @@ func defaults() *Config {
 		AMQPDeclareQueue: true,
 		AMQPQueueDurable: true,
 		AMQPPersistent:   true,
+		PubSubTopic:      "calevents",
 		LogLevel:         "info",
 	}
 }
@@ -203,6 +212,18 @@ func apply(cfg *Config, fc *fileConfig) {
 	if fc.AMQPPersistent != nil {
 		cfg.AMQPPersistent = *fc.AMQPPersistent
 	}
+	if fc.PubSubProject != nil {
+		cfg.PubSubProject = *fc.PubSubProject
+	}
+	if fc.PubSubTopic != nil {
+		cfg.PubSubTopic = *fc.PubSubTopic
+	}
+	if fc.PubSubOrdering != nil {
+		cfg.PubSubOrderingKey = *fc.PubSubOrdering
+	}
+	if fc.PubSubCredsFile != nil {
+		cfg.PubSubCredentials = *fc.PubSubCredsFile
+	}
 	if fc.LogLevel != nil {
 		cfg.LogLevel = *fc.LogLevel
 	}
@@ -246,6 +267,24 @@ func finalize(cfg *Config) (*Config, error) {
 				"amqp_routing_key only applies to a custom amqp_exchange; the default exchange routes by amqp_queue (%q)",
 				cfg.AMQPQueue,
 			)
+		}
+	}
+	cfg.PubSubProject = strings.TrimSpace(cfg.PubSubProject)
+	if cfg.PubSubProject != "" {
+		cfg.PubSubTopic = strings.TrimSpace(cfg.PubSubTopic)
+		if cfg.PubSubTopic == "" {
+			return nil, errors.New("pubsub_topic must not be empty when pubsub_project is set")
+		}
+		cfg.PubSubOrderingKey = strings.TrimSpace(cfg.PubSubOrderingKey)
+		if cfg.PubSubCredentials != "" {
+			path, err := expandHome(cfg.PubSubCredentials)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := os.Stat(path); err != nil {
+				return nil, fmt.Errorf("pubsub_credentials_file %q: %w", path, err)
+			}
+			cfg.PubSubCredentials = path
 		}
 	}
 

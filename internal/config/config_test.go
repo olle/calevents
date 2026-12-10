@@ -230,6 +230,82 @@ amqp_queue: ""
 	}
 }
 
+func TestPubSubConfig(t *testing.T) {
+	dir := t.TempDir()
+	creds := filepath.Join(dir, "creds.json")
+	if err := os.WriteFile(creds, []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write creds: %v", err)
+	}
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+pubsub_project: my-project
+pubsub_topic: my-topic
+pubsub_ordering_key: calendar
+pubsub_credentials_file: `+creds+`
+`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.PubSubProject != "my-project" || cfg.PubSubTopic != "my-topic" {
+		t.Errorf("project/topic = %q / %q", cfg.PubSubProject, cfg.PubSubTopic)
+	}
+	if cfg.PubSubOrderingKey != "calendar" {
+		t.Errorf("PubSubOrderingKey = %q", cfg.PubSubOrderingKey)
+	}
+	if cfg.PubSubCredentials != creds {
+		t.Errorf("PubSubCredentials = %q, want %q", cfg.PubSubCredentials, creds)
+	}
+}
+
+func TestPubSubDefaultsAndDisabled(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "pubsub_project: my-project\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.PubSubTopic != "calevents" {
+		t.Errorf("PubSubTopic = %q, want calevents", cfg.PubSubTopic)
+	}
+
+	// Options without a project leave the bridge disabled without error.
+	write(t, path, "pubsub_topic: ignored\n")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load (disabled): %v", err)
+	}
+	if cfg.PubSubProject != "" {
+		t.Errorf("PubSubProject = %q, want empty", cfg.PubSubProject)
+	}
+}
+
+func TestPubSubEmptyTopic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "pubsub_project: my-project\npubsub_topic: \"\"\n")
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for empty pubsub_topic")
+	}
+}
+
+func TestPubSubMissingCredentials(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+pubsub_project: my-project
+pubsub_credentials_file: /does/not/exist.json
+`)
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for missing credentials file")
+	}
+}
+
 func TestInvalidWebhook(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

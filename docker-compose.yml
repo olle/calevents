@@ -18,5 +18,15 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
 
+  # Optional Google Cloud Pub/Sub emulator, used by `make demo-pubsub`.
+  # Enable explicitly with the "pubsub" profile (`make pubsub-up`).
+  pubsub-emulator:
+    profiles: ["pubsub"]
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: calevents-pubsub-emulator
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--project=calevents-demo", "--host-port=0.0.0.0:8085"]
+    ports:
+      - "8085:8085"  # gRPC + REST
+
 volumes:
   rabbitmq-data:
