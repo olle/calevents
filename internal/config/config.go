@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -44,6 +45,12 @@ type Config struct {
 	PubSubTopic       string
 	PubSubOrderingKey string
 	PubSubCredentials string
+	KafkaBrokers      []string
+	KafkaTopic        string
+	KafkaClientID     string
+	KafkaUsername     string
+	KafkaPassword     string
+	KafkaTLS          bool
 	LogLevel          string
 }
 
@@ -97,6 +104,12 @@ type fileConfig struct {
 	PubSubTopic      *string           `yaml:"pubsub_topic"`
 	PubSubOrdering   *string           `yaml:"pubsub_ordering_key"`
 	PubSubCredsFile  *string           `yaml:"pubsub_credentials_file"`
+	KafkaBrokers     []string          `yaml:"kafka_brokers"`
+	KafkaTopic       *string           `yaml:"kafka_topic"`
+	KafkaClientID    *string           `yaml:"kafka_client_id"`
+	KafkaUsername    *string           `yaml:"kafka_username"`
+	KafkaPassword    *string           `yaml:"kafka_password"`
+	KafkaTLS         *bool             `yaml:"kafka_tls"`
 	LogLevel         *string           `yaml:"log_level"`
 }
 
@@ -144,6 +157,8 @@ func defaults() *Config {
 		AMQPQueueDurable: true,
 		AMQPPersistent:   true,
 		PubSubTopic:      "calevents",
+		KafkaTopic:       "calevents",
+		KafkaClientID:    "calevents",
 		LogLevel:         "info",
 	}
 }
@@ -224,6 +239,22 @@ func apply(cfg *Config, fc *fileConfig) {
 	if fc.PubSubCredsFile != nil {
 		cfg.PubSubCredentials = *fc.PubSubCredsFile
 	}
+	cfg.KafkaBrokers = fc.KafkaBrokers
+	if fc.KafkaTopic != nil {
+		cfg.KafkaTopic = *fc.KafkaTopic
+	}
+	if fc.KafkaClientID != nil {
+		cfg.KafkaClientID = *fc.KafkaClientID
+	}
+	if fc.KafkaUsername != nil {
+		cfg.KafkaUsername = *fc.KafkaUsername
+	}
+	if fc.KafkaPassword != nil {
+		cfg.KafkaPassword = *fc.KafkaPassword
+	}
+	if fc.KafkaTLS != nil {
+		cfg.KafkaTLS = *fc.KafkaTLS
+	}
 	if fc.LogLevel != nil {
 		cfg.LogLevel = *fc.LogLevel
 	}
@@ -286,6 +317,26 @@ func finalize(cfg *Config) (*Config, error) {
 			}
 			cfg.PubSubCredentials = path
 		}
+	}
+
+	brokers := make([]string, 0, len(cfg.KafkaBrokers))
+	for _, b := range cfg.KafkaBrokers {
+		if b = strings.TrimSpace(b); b == "" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(b); err != nil {
+			return nil, fmt.Errorf("kafka_brokers entry %q must be host:port: %w", b, err)
+		}
+		brokers = append(brokers, b)
+	}
+	cfg.KafkaBrokers = brokers
+	if len(cfg.KafkaBrokers) > 0 {
+		cfg.KafkaTopic = strings.TrimSpace(cfg.KafkaTopic)
+		if cfg.KafkaTopic == "" {
+			return nil, errors.New("kafka_topic must not be empty when kafka_brokers is set")
+		}
+		cfg.KafkaClientID = strings.TrimSpace(cfg.KafkaClientID)
+		cfg.KafkaUsername = strings.TrimSpace(cfg.KafkaUsername)
 	}
 
 	cfg.EmitMode = strings.ToLower(strings.TrimSpace(cfg.EmitMode))

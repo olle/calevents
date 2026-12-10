@@ -103,5 +103,25 @@ webhook_headers: {}
 # at the emulator.
 # pubsub_credentials_file: ""
 
+# Optional Kafka bridge. The bridge is disabled unless kafka_brokers is set;
+# everything below is ignored while it is empty.
+#
+# Messages are JSON. In `changes` mode each change is one message; in `stats`
+# mode the summary is one message. Delivery is at-least-once: a failed publish
+# leaves state unadvanced, so the poll is retried. The topic must already exist
+# (it is not created).
+# kafka_brokers: ["localhost:9092"]
+#
+# Target topic. Required (non-empty) when the bridge is enabled.
+# kafka_topic: calevents
+#
+# Client ID sent to the brokers.
+# kafka_client_id: calevents
+#
+# Optional SASL/PLAIN credentials and TLS for brokers that require them.
+# kafka_username: ""
+# kafka_password: ""
+# kafka_tls: false
+
 # debug | info | warn | error
 log_level: info

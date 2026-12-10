@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help build run demo up down demo-amqp pubsub-up pubsub-down demo-pubsub test fmt vet clean
+.PHONY: help build run demo up down demo-amqp pubsub-up pubsub-down demo-pubsub kafka-up kafka-down demo-kafka test fmt vet clean
 
 help: ## Show available targets
 	@echo "Usage: make <target>"
@@ -40,6 +40,16 @@ pubsub-down: ## Stop and remove the Pub/Sub emulator container
 
 demo-pubsub: build pubsub-up ## Publish and read back a change via Pub/Sub (self-contained)
 	./scripts/demo-pubsub.sh
+
+kafka-up: ## Start the Kafka broker (single-node KRaft) in Docker
+	$(COMPOSE) --profile kafka up -d --wait kafka
+	@echo "Kafka listening on localhost:9092"
+
+kafka-down: ## Stop and remove the Kafka container
+	$(COMPOSE) --profile kafka rm -sf kafka
+
+demo-kafka: build kafka-up ## Publish and read back a change via Kafka (self-contained)
+	./scripts/demo-kafka.sh
 
 test: ## Run the test suite
 	go test ./...

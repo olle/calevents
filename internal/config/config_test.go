@@ -306,6 +306,80 @@ pubsub_credentials_file: /does/not/exist.json
 	}
 }
 
+func TestKafkaConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, `
+kafka_brokers: ["broker-1:9092", "broker-2:9092"]
+kafka_topic: my-topic
+kafka_client_id: my-client
+kafka_username: user
+kafka_password: secret
+kafka_tls: true
+`)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.KafkaBrokers) != 2 || cfg.KafkaBrokers[0] != "broker-1:9092" || cfg.KafkaBrokers[1] != "broker-2:9092" {
+		t.Errorf("KafkaBrokers = %v", cfg.KafkaBrokers)
+	}
+	if cfg.KafkaTopic != "my-topic" || cfg.KafkaClientID != "my-client" {
+		t.Errorf("topic/client = %q / %q", cfg.KafkaTopic, cfg.KafkaClientID)
+	}
+	if cfg.KafkaUsername != "user" || cfg.KafkaPassword != "secret" {
+		t.Errorf("username/password = %q / %q", cfg.KafkaUsername, cfg.KafkaPassword)
+	}
+	if !cfg.KafkaTLS {
+		t.Error("KafkaTLS = false, want true")
+	}
+}
+
+func TestKafkaDefaultsAndDisabled(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "kafka_brokers: ['localhost:9092']\n")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.KafkaTopic != "calevents" || cfg.KafkaClientID != "calevents" {
+		t.Errorf("topic/client = %q / %q", cfg.KafkaTopic, cfg.KafkaClientID)
+	}
+
+	// Options without brokers leave the bridge disabled without error.
+	write(t, path, "kafka_topic: ignored\n")
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load (disabled): %v", err)
+	}
+	if len(cfg.KafkaBrokers) != 0 {
+		t.Errorf("KafkaBrokers = %v, want empty", cfg.KafkaBrokers)
+	}
+}
+
+func TestKafkaEmptyTopic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "kafka_brokers: ['localhost:9092']\nkafka_topic: \"\"\n")
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for empty kafka_topic")
+	}
+}
+
+func TestKafkaInvalidBroker(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	write(t, path, "kafka_brokers: [\"not-host-port\"]\n")
+
+	if _, err := Load(path); err == nil {
+		t.Fatalf("expected error for broker without host:port")
+	}
+}
+
 func TestInvalidWebhook(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
