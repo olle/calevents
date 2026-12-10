@@ -60,8 +60,8 @@ func NewAMQP(opts AMQPOptions) *AMQP {
 	return &AMQP{opts: opts, logger: opts.Logger}
 }
 
-// Emit publishes each change as its own JSON message.
-func (a *AMQP) Emit(ctx context.Context, changes []diff.Change) error {
+// Publish publishes each change as its own JSON message.
+func (a *AMQP) Publish(ctx context.Context, changes []diff.Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -94,8 +94,8 @@ func (a *AMQP) Emit(ctx context.Context, changes []diff.Change) error {
 	return nil
 }
 
-// EmitSummary publishes an aggregate stats summary as a single JSON message.
-func (a *AMQP) EmitSummary(ctx context.Context, summary Summary) error {
+// PublishSummary publishes an aggregate stats summary as a single JSON message.
+func (a *AMQP) PublishSummary(ctx context.Context, summary Summary) error {
 	if summary.Total == 0 {
 		return nil
 	}

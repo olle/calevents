@@ -22,6 +22,35 @@ func TestLoadMissing(t *testing.T) {
 	}
 }
 
+func TestFileStoreRoundTrip(t *testing.T) {
+	store := FileStore{Path: filepath.Join(t.TempDir(), "state.json")}
+
+	_, exists, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load empty: %v", err)
+	}
+	if exists {
+		t.Fatalf("expected exists=false before first save")
+	}
+
+	s := New()
+	s.LastPollID = "poll-1"
+	if err := store.Save(s); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	got, exists, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !exists {
+		t.Fatalf("expected exists=true after save")
+	}
+	if got.LastPollID != "poll-1" {
+		t.Fatalf("LastPollID = %q, want poll-1", got.LastPollID)
+	}
+}
+
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	start := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)

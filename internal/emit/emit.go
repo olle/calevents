@@ -14,15 +14,11 @@ import (
 	"calevents/internal/diff"
 )
 
-// Sink receives the changes detected during a poll and publishes them in the
-// configured format (individual changes or aggregate statistics).
-type Sink interface {
+// Publisher delivers the changes detected during a poll to an integration
+// point. It is the element contract for a Multi fan-out and matches the
+// poller's Sink port structurally.
+type Publisher interface {
 	Publish(ctx context.Context, changes []diff.Change) error
-}
-
-// Emitter delivers detected changes to an integration point.
-type Emitter interface {
-	Emit(ctx context.Context, changes []diff.Change) error
 }
 
 // Stdout writes one JSON object per line (NDJSON) for each change.
@@ -35,7 +31,7 @@ func NewStdout(w io.Writer) *Stdout {
 	return &Stdout{enc: json.NewEncoder(w)}
 }
 
-func (s *Stdout) Emit(_ context.Context, changes []diff.Change) error {
+func (s *Stdout) Publish(_ context.Context, changes []diff.Change) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range changes {
@@ -68,7 +64,7 @@ func NewWebhook(url string, timeout time.Duration, headers map[string]string) *W
 	}
 }
 
-func (w *Webhook) Emit(ctx context.Context, changes []diff.Change) error {
+func (w *Webhook) Publish(ctx context.Context, changes []diff.Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -82,27 +78,23 @@ func (w *Webhook) Emit(ctx context.Context, changes []diff.Change) error {
 	return postJSON(ctx, w.Client, w.URL, w.Headers, payload)
 }
 
-// Multi fans out detailed changes to several emitters, collecting their errors.
+// Multi fans out detailed changes to several publishers, collecting their
+// errors. It satisfies the poller's Sink port.
 type Multi struct {
-	Emitters []Emitter
+	Sinks []Publisher
 }
 
-func (m Multi) Emit(ctx context.Context, changes []diff.Change) error {
+func (m Multi) Publish(ctx context.Context, changes []diff.Change) error {
 	var errs []error
-	for _, e := range m.Emitters {
+	for _, e := range m.Sinks {
 		if e == nil {
 			continue
 		}
-		if err := e.Emit(ctx, changes); err != nil {
+		if err := e.Publish(ctx, changes); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// Publish makes Multi usable as a Sink in "changes" mode.
-func (m Multi) Publish(ctx context.Context, changes []diff.Change) error {
-	return m.Emit(ctx, changes)
 }
 
 func postJSON(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any) error {

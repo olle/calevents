@@ -51,8 +51,8 @@ func NewPubSub(opts PubSubOptions) *PubSub {
 	return &PubSub{opts: opts, logger: opts.Logger}
 }
 
-// Emit publishes each change as its own JSON message.
-func (p *PubSub) Emit(ctx context.Context, changes []diff.Change) error {
+// Publish publishes each change as its own JSON message.
+func (p *PubSub) Publish(ctx context.Context, changes []diff.Change) error {
 	if len(changes) == 0 {
 		return nil
 	}
@@ -78,8 +78,8 @@ func (p *PubSub) Emit(ctx context.Context, changes []diff.Change) error {
 	return p.await(ctx, results, "change")
 }
 
-// EmitSummary publishes an aggregate stats summary as a single JSON message.
-func (p *PubSub) EmitSummary(ctx context.Context, summary Summary) error {
+// PublishSummary publishes an aggregate stats summary as a single JSON message.
+func (p *PubSub) PublishSummary(ctx context.Context, summary Summary) error {
 	if summary.Total == 0 {
 		return nil
 	}

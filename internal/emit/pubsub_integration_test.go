@@ -55,7 +55,7 @@ func TestPubSubIntegration(t *testing.T) {
 
 	p := NewPubSub(PubSubOptions{Project: project, Topic: topicID})
 	defer p.Close()
-	if err := p.Emit(ctx, []diff.Change{change}); err != nil {
+	if err := p.Publish(ctx, []diff.Change{change}); err != nil {
 		t.Fatalf("Emit: %v", err)
 	}
 

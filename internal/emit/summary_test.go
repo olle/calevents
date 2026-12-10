@@ -57,8 +57,8 @@ func TestSummarize(t *testing.T) {
 func TestStatsStdout(t *testing.T) {
 	var buf bytes.Buffer
 	s := NewStatsStdout(&buf)
-	if err := s.EmitSummary(context.Background(), Summarize([]diff.Change{change("Work", diff.Added)})); err != nil {
-		t.Fatalf("EmitSummary: %v", err)
+	if err := s.PublishSummary(context.Background(), Summarize([]diff.Change{change("Work", diff.Added)})); err != nil {
+		t.Fatalf("PublishSummary: %v", err)
 	}
 
 	lines := bytes.Split(bytes.TrimSpace(buf.Bytes()), []byte("\n"))
@@ -85,8 +85,8 @@ func TestStatsWebhook(t *testing.T) {
 	defer srv.Close()
 
 	wh := NewStatsWebhook(srv.URL, 2*time.Second, nil)
-	if err := wh.EmitSummary(context.Background(), Summarize([]diff.Change{change("Home", diff.Removed)})); err != nil {
-		t.Fatalf("EmitSummary: %v", err)
+	if err := wh.PublishSummary(context.Background(), Summarize([]diff.Change{change("Home", diff.Removed)})); err != nil {
+		t.Fatalf("PublishSummary: %v", err)
 	}
 	if got.Mode != ModeStats || got.Total != 1 || got.Calendars[0].Calendar != "Home" {
 		t.Errorf("payload = %+v", got)

@@ -59,7 +59,7 @@ func TestKafkaIntegration(t *testing.T) {
 	}
 
 	k := NewKafka(KafkaOptions{Brokers: brokers, Topic: topic, ClientID: "calevents-test"})
-	if err := k.Emit(ctx, []diff.Change{change}); err != nil {
+	if err := k.Publish(ctx, []diff.Change{change}); err != nil {
 		t.Fatalf("Emit: %v", err)
 	}
 	if err := k.Close(); err != nil {

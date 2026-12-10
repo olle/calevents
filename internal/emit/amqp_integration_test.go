@@ -38,7 +38,7 @@ func TestAMQPIntegration(t *testing.T) {
 		a := NewAMQP(AMQPOptions{URL: url, Queue: queue, DeclareQueue: true, Durable: true, Persistent: true})
 		defer a.Close()
 
-		if err := a.Emit(context.Background(), []diff.Change{change}); err != nil {
+		if err := a.Publish(context.Background(), []diff.Change{change}); err != nil {
 			t.Fatalf("Emit: %v", err)
 		}
 		expectMessage(t, ch, queue)
@@ -62,7 +62,7 @@ func TestAMQPIntegration(t *testing.T) {
 		})
 		defer a.Close()
 
-		if err := a.Emit(context.Background(), []diff.Change{change}); err != nil {
+		if err := a.Publish(context.Background(), []diff.Change{change}); err != nil {
 			t.Fatalf("Emit: %v", err)
 		}
 		expectMessage(t, ch, queue)
