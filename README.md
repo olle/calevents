@@ -60,6 +60,14 @@ Get only per-calendar counts:
 
 `-stats` overrides the configured modes to `stats` only.
 
+Try periodic full sweeps without editing the config:
+
+```sh
+./bin/calevents -sweep
+```
+
+`-sweep` overrides the configured `sweep` value (`-sweep=false` disables it). Combined with `-once`, it performs a single full sweep immediately.
+
 ## Configuration
 
 CalEvents loads `./calevents.yaml` by default. If no config file is present, built-in defaults are used.
