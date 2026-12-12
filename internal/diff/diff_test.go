@@ -53,6 +53,48 @@ func TestNoChange(t *testing.T) {
 	}
 }
 
+func TestComputeWindowedRetainsOutOfWindow(t *testing.T) {
+	windowStart := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	inWindow := func(e calendar.Event) bool { return !e.Start.Before(windowStart) }
+
+	old := ev("old", "old")
+	old.Start = windowStart.Add(-48 * time.Hour)
+	old.End = old.Start.Add(time.Hour)
+	current := ev("current", "current")
+
+	prev := stored(old, current)
+	changes, next := ComputeWindowed(prev, nil, "p6", time.Now(), true, inWindow)
+
+	if len(changes) != 1 || changes[0].Type != Removed || changes[0].Event.ID != "current" {
+		t.Fatalf("expected only the in-window event removed, got %#v", changes)
+	}
+	if _, ok := next["old"]; !ok {
+		t.Fatalf("out-of-window event should be retained in next state")
+	}
+	if _, ok := next["current"]; ok {
+		t.Fatalf("removed in-window event should be dropped from next state")
+	}
+}
+
+func TestComputeWindowedUpdatesOutOfWindow(t *testing.T) {
+	windowStart := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	inWindow := func(e calendar.Event) bool { return !e.Start.Before(windowStart) }
+
+	old := ev("old", "before")
+	old.Start = windowStart.Add(-48 * time.Hour)
+	old.End = old.Start.Add(time.Hour)
+	updated := old
+	updated.Title = "after"
+
+	changes, next := ComputeWindowed(stored(old), []calendar.Event{updated}, "p7", time.Now(), true, inWindow)
+	if len(changes) != 1 || changes[0].Type != Updated {
+		t.Fatalf("expected one updated change, got %#v", changes)
+	}
+	if next["old"].Event.Title != "after" {
+		t.Fatalf("next state was not updated")
+	}
+}
+
 func TestRemoved(t *testing.T) {
 	prev := stored(ev("1", "a"), ev("2", "b"))
 

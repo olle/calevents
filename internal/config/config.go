@@ -31,6 +31,7 @@ type Config struct {
 	IncludeRemoved    bool
 	Watch             bool
 	WatchDebounce     time.Duration
+	Sweep             bool
 	WebhookURL        string
 	WebhookTimeout    time.Duration
 	WebhookHeaders    map[string]string
@@ -120,6 +121,7 @@ type fileConfig struct {
 	IncludeRemoved   *bool             `yaml:"include_removed"`
 	Watch            *bool             `yaml:"watch"`
 	WatchDebounce    *Duration         `yaml:"watch_debounce"`
+	Sweep            *bool             `yaml:"sweep"`
 	WebhookURL       *string           `yaml:"webhook_url"`
 	WebhookTimeout   *Duration         `yaml:"webhook_timeout"`
 	WebhookHeaders   map[string]string `yaml:"webhook_headers"`
@@ -231,6 +233,9 @@ func apply(cfg *Config, fc *fileConfig) {
 	}
 	if fc.WatchDebounce != nil {
 		cfg.WatchDebounce = time.Duration(*fc.WatchDebounce)
+	}
+	if fc.Sweep != nil {
+		cfg.Sweep = *fc.Sweep
 	}
 	if fc.WebhookURL != nil {
 		cfg.WebhookURL = *fc.WebhookURL

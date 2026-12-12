@@ -23,10 +23,11 @@ type StoredEvent struct {
 // State is the persisted result of the previous poll. Events is keyed by
 // calendar.Event.ID.
 type State struct {
-	Version    int                    `json:"version"`
-	UpdatedAt  time.Time              `json:"updated_at"`
-	LastPollID string                 `json:"last_poll_id"`
-	Events     map[string]StoredEvent `json:"events"`
+	Version     int                    `json:"version"`
+	UpdatedAt   time.Time              `json:"updated_at"`
+	LastPollID  string                 `json:"last_poll_id"`
+	LastSweepAt time.Time              `json:"last_sweep_at,omitempty"`
+	Events      map[string]StoredEvent `json:"events"`
 }
 
 // New returns an empty state.

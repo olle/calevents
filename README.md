@@ -18,6 +18,7 @@ macOS Calendar stores events locally, but reacting to changes is surprisingly aw
 - **Native macOS source** — reads the Calendar SQLite database directly (read-only).
 - **Change detection** — hashes normalized event data and diffs against persisted state.
 - **Near-real-time** — watches the Calendar DB/WAL for changes, with a poll interval as safety net.
+- **Optional full sweeps** — periodically reconcile older events outside the configured time window.
 - **Configurable** — filter calendars, limit time window, control first-run behavior.
 - **Script-friendly output** — NDJSON on stdout, logs on stderr.
 - **Webhook-ready** — POST a batch of changes (or stats) per poll.
@@ -58,6 +59,14 @@ Get only per-calendar counts:
 ```
 
 `-stats` overrides the configured modes to `stats` only.
+
+Try periodic full sweeps without editing the config:
+
+```sh
+./bin/calevents -sweep
+```
+
+`-sweep` overrides the configured `sweep` value (`-sweep=false` disables it). Combined with `-once`, it performs a single full sweep immediately.
 
 ## Configuration
 
@@ -114,6 +123,7 @@ webhook_headers:
 poll_interval: 30s  # regular poll / safety net
 watch: true         # poll immediately when Calendar DB changes
 watch_debounce: 250ms
+sweep: false        # full sweep after ~1m, then up to 3x per 24h
 
 # Paths / logging
 database_path: ""   # auto-detect macOS Calendar DB
@@ -369,6 +379,7 @@ CalEvents opens the database read-only and never modifies your calendars.
 ## Notes
 
 - **First run is a baseline by default.** Set `emit_on_first_poll: true` to emit the current window as `added` changes.
+- **Sweeps are opt-in.** With `sweep: true`, a full read runs about a minute after startup and then every 8 hours (up to three per 24 hours). It ignores `lookback`/`lookahead`, emits corrections to older events, and keeps swept events tracked after they leave the regular window. The first sweep suppresses historical additions (updates and removals are still reported).
 - **Time window filters use event start time.** Recurring masters may have old start dates; leave `lookback`/`lookahead` at `0s` if you want to track everything.
 - **Recurring events** are tracked as stored items (masters/exceptions), not expanded occurrences.
 - **All-day events** are anchored in UTC; timed events keep their stored timezone.

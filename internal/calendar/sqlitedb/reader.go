@@ -122,17 +122,30 @@ JOIN Calendar c ON c.ROWID = ci.calendar_id
 WHERE ci.entity_type = ` + strconv.Itoa(entityEvent)
 
 func (r *Reader) Read(ctx context.Context) (calendar.Snapshot, error) {
+	return r.read(ctx, false)
+}
+
+// ReadAll reads every event, ignoring the configured lookback/lookahead
+// window. Calendar include/exclude filters still apply. The poller uses it for
+// periodic sweeps so changes to older events are not missed.
+func (r *Reader) ReadAll(ctx context.Context) (calendar.Snapshot, error) {
+	return r.read(ctx, true)
+}
+
+func (r *Reader) read(ctx context.Context, all bool) (calendar.Snapshot, error) {
 	now := time.Now().UTC()
 	query := baseQuery
 	var args []any
 
-	if r.lookback > 0 {
-		query += " AND ci.start_date >= ?"
-		args = append(args, goToApple(now.Add(-r.lookback)))
-	}
-	if r.lookahead > 0 {
-		query += " AND ci.start_date <= ?"
-		args = append(args, goToApple(now.Add(r.lookahead)))
+	if !all {
+		if r.lookback > 0 {
+			query += " AND ci.start_date >= ?"
+			args = append(args, goToApple(now.Add(-r.lookback)))
+		}
+		if r.lookahead > 0 {
+			query += " AND ci.start_date <= ?"
+			args = append(args, goToApple(now.Add(r.lookahead)))
+		}
 	}
 	query += " ORDER BY ci.start_date, ci.ROWID"
 

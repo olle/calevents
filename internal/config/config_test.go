@@ -23,6 +23,9 @@ func TestDefaultsWithoutFile(t *testing.T) {
 	if !cfg.Watch {
 		t.Errorf("Watch = false, want true")
 	}
+	if cfg.Sweep {
+		t.Errorf("Sweep = true, want false by default")
+	}
 	if cfg.WatchDebounce != 250*time.Millisecond {
 		t.Errorf("WatchDebounce = %s, want 250ms", cfg.WatchDebounce)
 	}
@@ -54,6 +57,8 @@ exclude_calendars: ["Birthdays"]
 emit_stdout: false
 emit_on_first_poll: true
 include_removed: false
+watch: false
+sweep: true
 webhook_url: https://example.com/hook
 webhook_timeout: 3s
 webhook_headers:
@@ -79,6 +84,9 @@ log_level: debug
 	}
 	if cfg.EmitStdout || !cfg.EmitOnFirstPoll || cfg.IncludeRemoved {
 		t.Errorf("unexpected booleans: %+v", cfg)
+	}
+	if !cfg.Sweep {
+		t.Errorf("Sweep = false, want true")
 	}
 	if cfg.WebhookURL != "https://example.com/hook" || cfg.WebhookTimeout != 3*time.Second {
 		t.Errorf("webhook = %q / %s", cfg.WebhookURL, cfg.WebhookTimeout)

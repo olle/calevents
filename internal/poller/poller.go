@@ -35,6 +35,14 @@ type realClock struct{}
 
 func (realClock) Now() time.Time { return time.Now() }
 
+const (
+	// defaultSweepInitialDelay gives startup sync and the first baseline poll
+	// time to settle before the initial full sweep.
+	defaultSweepInitialDelay = time.Minute
+	// defaultSweepInterval allows at most three sweeps per 24 hours.
+	defaultSweepInterval = 8 * time.Hour
+)
+
 // discardSink is the default Sink when none is configured.
 type discardSink struct{}
 
@@ -44,6 +52,7 @@ func (discardSink) Publish(context.Context, []diff.Change) error { return nil }
 // persisted state, and emits detected changes.
 type Poller struct {
 	reader          calendar.Reader
+	fullReader      calendar.FullReader
 	sink            Sink
 	store           Store
 	clock           Clock
@@ -52,6 +61,11 @@ type Poller struct {
 	includeRemoved  bool
 	emitOnFirstPoll bool
 	triggers        <-chan struct{}
+	sweep           bool
+	sweepInitial    time.Duration
+	sweepInterval   time.Duration
+	lookback        time.Duration
+	lookahead       time.Duration
 
 	state    *state.State
 	hasState bool
@@ -70,6 +84,16 @@ type Options struct {
 	EmitOnFirstPoll bool
 	// Triggers delivers optional immediate-poll signals (e.g. from a file watcher).
 	Triggers <-chan struct{}
+	// Sweep enables periodic full reads that ignore the reader's time window.
+	Sweep bool
+	// SweepInitialDelay is the delay before the first sweep (default 1m).
+	SweepInitialDelay time.Duration
+	// SweepInterval is the time between sweeps (default 8h, i.e. up to 3/day).
+	SweepInterval time.Duration
+	// Lookback and Lookahead mirror the reader's time window. They let regular
+	// polls keep swept events that are currently outside the window.
+	Lookback  time.Duration
+	Lookahead time.Duration
 }
 
 // New creates a Poller and loads any previously persisted state.
@@ -98,7 +122,7 @@ func New(opts Options) (*Poller, error) {
 		return nil, err
 	}
 
-	return &Poller{
+	p := &Poller{
 		reader:          opts.Reader,
 		sink:            opts.Sink,
 		store:           opts.Store,
@@ -108,14 +132,34 @@ func New(opts Options) (*Poller, error) {
 		includeRemoved:  opts.IncludeRemoved,
 		emitOnFirstPoll: opts.EmitOnFirstPoll,
 		triggers:        opts.Triggers,
+		sweep:           opts.Sweep,
+		sweepInitial:    opts.SweepInitialDelay,
+		sweepInterval:   opts.SweepInterval,
+		lookback:        opts.Lookback,
+		lookahead:       opts.Lookahead,
 		state:           prev,
 		hasState:        exists,
-	}, nil
+	}
+	if p.sweep {
+		full, ok := opts.Reader.(calendar.FullReader)
+		if !ok {
+			return nil, fmt.Errorf("sweep requires a reader with full-read support")
+		}
+		p.fullReader = full
+		if p.sweepInitial <= 0 {
+			p.sweepInitial = defaultSweepInitialDelay
+		}
+		if p.sweepInterval <= 0 {
+			p.sweepInterval = defaultSweepInterval
+		}
+	}
+	return p, nil
 }
 
 // Run performs an immediate poll, then polls on the configured interval and/or
-// when a trigger signal arrives, until ctx is cancelled. Read/emit errors are
-// logged and the loop continues.
+// when a trigger signal arrives, until ctx is cancelled. When enabled, full
+// sweeps run once after the initial delay and then on the sweep interval.
+// Read/emit errors are logged and the loop continues.
 func (p *Poller) Run(ctx context.Context) error {
 	if err := p.PollOnce(ctx); err != nil {
 		p.logger.Error("poll failed", "error", err)
@@ -123,6 +167,16 @@ func (p *Poller) Run(ctx context.Context) error {
 
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
+
+	var (
+		sweepTimer *time.Timer
+		sweepC     <-chan time.Time
+	)
+	if p.sweep {
+		sweepTimer = time.NewTimer(p.sweepInitial)
+		sweepC = sweepTimer.C
+		defer sweepTimer.Stop()
+	}
 
 	for {
 		select {
@@ -133,6 +187,12 @@ func (p *Poller) Run(ctx context.Context) error {
 			if err := p.PollOnce(ctx); err != nil {
 				p.logger.Error("poll failed", "error", err)
 			}
+		case <-sweepC:
+			p.logger.Info("starting full sweep")
+			if err := p.SweepOnce(ctx); err != nil {
+				p.logger.Error("sweep failed", "error", err)
+			}
+			sweepTimer.Reset(p.sweepInterval)
 		case _, ok := <-p.triggers:
 			if !ok {
 				p.triggers = nil
@@ -146,22 +206,63 @@ func (p *Poller) Run(ctx context.Context) error {
 	}
 }
 
-// PollOnce performs a single read/diff/emit/save cycle.
+// PollOnce performs a single read/diff/emit/save cycle. When sweeps are
+// enabled, regular polls are windowed and leave swept events outside the
+// window in place.
 func (p *Poller) PollOnce(ctx context.Context) error {
 	now := p.clock.Now().UTC()
-	pollID := strconv.FormatInt(now.UnixNano(), 10)
-
 	snapshot, err := p.reader.Read(ctx)
 	if err != nil {
 		return fmt.Errorf("read calendars: %w", err)
 	}
+	return p.apply(ctx, snapshot, now, p.sweep, false)
+}
 
-	changes, nextEvents := diff.Compute(p.state, snapshot.Events, pollID, now, p.includeRemoved)
+// SweepOnce performs a full read/diff/emit/save cycle, ignoring the reader's
+// normal time window. It reconciles older events with the persisted state.
+func (p *Poller) SweepOnce(ctx context.Context) error {
+	if p.fullReader == nil {
+		return fmt.Errorf("sweep requires a reader with full-read support")
+	}
+
+	now := p.clock.Now().UTC()
+	snapshot, err := p.fullReader.ReadAll(ctx)
+	if err != nil {
+		return fmt.Errorf("sweep read calendars: %w", err)
+	}
+	return p.apply(ctx, snapshot, now, false, true)
+}
+
+func (p *Poller) apply(ctx context.Context, snapshot calendar.Snapshot, now time.Time, windowed, sweep bool) error {
+	pollID := strconv.FormatInt(now.UnixNano(), 10)
+
+	var (
+		changes    []diff.Change
+		nextEvents map[string]state.StoredEvent
+	)
+	if windowed {
+		changes, nextEvents = diff.ComputeWindowed(p.state, snapshot.Events, pollID, now, p.includeRemoved, func(ev calendar.Event) bool {
+			return p.inWindow(ev, now)
+		})
+	} else {
+		changes, nextEvents = diff.Compute(p.state, snapshot.Events, pollID, now, p.includeRemoved)
+	}
+
 	next := &state.State{
-		Version:    state.Version,
-		UpdatedAt:  now,
-		LastPollID: pollID,
-		Events:     nextEvents,
+		Version:     state.Version,
+		UpdatedAt:   now,
+		LastPollID:  pollID,
+		LastSweepAt: p.state.LastSweepAt,
+		Events:      nextEvents,
+	}
+	if sweep {
+		next.LastSweepAt = now
+		// The first full sweep expands the baseline with events that were never
+		// tracked. Suppress those historical additions but still report updates
+		// and removals detected against the existing state.
+		if p.state.LastSweepAt.IsZero() {
+			changes = withoutAdded(changes)
+		}
 	}
 
 	firstRun := !p.hasState
@@ -183,6 +284,29 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 	}
 
 	return p.save(next)
+}
+
+// withoutAdded removes added changes, keeping updates and removals.
+func withoutAdded(changes []diff.Change) []diff.Change {
+	filtered := changes[:0]
+	for _, c := range changes {
+		if c.Type != diff.Added {
+			filtered = append(filtered, c)
+		}
+	}
+	return filtered
+}
+
+// inWindow reports whether an event falls inside the reader's configured time
+// window. A zero bound means unbounded on that side.
+func (p *Poller) inWindow(ev calendar.Event, now time.Time) bool {
+	if p.lookback > 0 && ev.Start.Before(now.Add(-p.lookback)) {
+		return false
+	}
+	if p.lookahead > 0 && ev.Start.After(now.Add(p.lookahead)) {
+		return false
+	}
+	return true
 }
 
 func (p *Poller) save(next *state.State) error {

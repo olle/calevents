@@ -47,6 +47,13 @@ watch: true
 # Debounce bursty filesystem events before triggering a poll.
 watch_debounce: 250ms
 
+# Optionally reconcile older events with a full sweep: one about a minute after
+# startup, then up to three times per 24 hours. Regular polls respect
+# lookback/lookahead; a sweep ignores that window so corrections and updates to
+# older events are still emitted, and swept events stay tracked even after they
+# fall outside the window.
+sweep: false
+
 # Optional HTTP webhook. Each poll that has changes POSTs a JSON batch.
 webhook_url: ""
 webhook_timeout: 10s

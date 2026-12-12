@@ -32,6 +32,7 @@ func run() error {
 	var (
 		configPath  string
 		once        bool
+		sweep       bool
 		statsOnly   bool
 		showVersion bool
 	)
@@ -80,10 +81,12 @@ Config (calevents.yaml):
 
   # Scheduling
   poll_interval: 30s
-  watch: true                               # poll immediately on Calendar DB changes`)
+  watch: true                               # poll immediately on Calendar DB changes
+  sweep: false                              # periodic full sweep of older events`)
 	}
 	flag.StringVar(&configPath, "config", "", "path to YAML config (default: ./"+config.DefaultConfigFile+" if present)")
-	flag.BoolVar(&once, "once", false, "run a single poll and exit")
+	flag.BoolVar(&once, "once", false, "run a single poll and exit (a full sweep when sweep is enabled)")
+	flag.BoolVar(&sweep, "sweep", false, "enable periodic full sweeps (overrides the config value)")
 	flag.BoolVar(&statsOnly, "stats", false, "only notify the statistics of changes (counts per calendar), not individual events")
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.Parse()
@@ -96,6 +99,9 @@ Config (calevents.yaml):
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
+	}
+	if flagSet("sweep") {
+		cfg.Sweep = sweep
 	}
 	if statsOnly {
 		cfg.EmitModes = []string{report.ModeStats}
@@ -138,6 +144,9 @@ Config (calevents.yaml):
 		IncludeRemoved:  cfg.IncludeRemoved,
 		EmitOnFirstPoll: cfg.EmitOnFirstPoll,
 		Triggers:        source.Changes(),
+		Sweep:           cfg.Sweep,
+		Lookback:        cfg.Lookback,
+		Lookahead:       cfg.Lookahead,
 	})
 	if err != nil {
 		return err
@@ -147,6 +156,9 @@ Config (calevents.yaml):
 	defer stop()
 
 	if once {
+		if cfg.Sweep {
+			return p.SweepOnce(ctx)
+		}
 		return p.PollOnce(ctx)
 	}
 	return p.Run(ctx)
@@ -259,6 +271,18 @@ func buildStatsSink(cfg *config.Config, logger *slog.Logger, amqp *emit.AMQP, pu
 		sinks = append(sinks, kafka)
 	}
 	return emit.StatsSink{Sinks: sinks}
+}
+
+// flagSet reports whether name was explicitly provided on the command line.
+// It lets flags override config values without clobbering defaults.
+func flagSet(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
 }
 
 func newLogger(level string) *slog.Logger {

@@ -9,8 +9,9 @@ import (
 )
 
 var (
-	_ calendar.Source   = (*Source)(nil)
-	_ calendar.Notifier = (*Source)(nil)
+	_ calendar.Source     = (*Source)(nil)
+	_ calendar.FullReader = (*Source)(nil)
+	_ calendar.Notifier   = (*Source)(nil)
 )
 
 // SourceOptions configures a Source: a SQLite reader plus an optional watcher
