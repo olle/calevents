@@ -80,7 +80,8 @@ Config (calevents.yaml):
 
   # Scheduling
   poll_interval: 30s
-  watch: true                               # poll immediately on Calendar DB changes`)
+  watch: true                               # poll immediately on Calendar DB changes
+  sweep: false                              # periodic full sweep of older events`)
 	}
 	flag.StringVar(&configPath, "config", "", "path to YAML config (default: ./"+config.DefaultConfigFile+" if present)")
 	flag.BoolVar(&once, "once", false, "run a single poll and exit")
@@ -138,6 +139,9 @@ Config (calevents.yaml):
 		IncludeRemoved:  cfg.IncludeRemoved,
 		EmitOnFirstPoll: cfg.EmitOnFirstPoll,
 		Triggers:        source.Changes(),
+		Sweep:           cfg.Sweep,
+		Lookback:        cfg.Lookback,
+		Lookahead:       cfg.Lookahead,
 	})
 	if err != nil {
 		return err

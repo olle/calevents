@@ -20,6 +20,13 @@ type Reader interface {
 	Read(ctx context.Context) (Snapshot, error)
 }
 
+// FullReader is a Reader that can also return the complete event set, ignoring
+// any configured time-window filter. The poller uses it for periodic sweeps.
+type FullReader interface {
+	Reader
+	ReadAll(ctx context.Context) (Snapshot, error)
+}
+
 // Source is a Reader that owns resources and must be closed.
 type Source interface {
 	Reader

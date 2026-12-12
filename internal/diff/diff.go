@@ -31,12 +31,34 @@ type Change struct {
 // reported when includeRemoved is true, but they are always dropped from the
 // next map.
 func Compute(prev *state.State, current []calendar.Event, pollID string, now time.Time, includeRemoved bool) ([]Change, map[string]state.StoredEvent) {
+	return compute(prev, current, pollID, now, includeRemoved, nil)
+}
+
+// ComputeWindowed diffs a snapshot that only covers the events inside the
+// reader's normal time window. Events outside that window are retained from
+// the previous state instead of being reported as removed, so a later full
+// sweep can reconcile them. A nil inWindow predicate behaves like Compute.
+func ComputeWindowed(prev *state.State, current []calendar.Event, pollID string, now time.Time, includeRemoved bool, inWindow func(calendar.Event) bool) ([]Change, map[string]state.StoredEvent) {
+	return compute(prev, current, pollID, now, includeRemoved, inWindow)
+}
+
+func compute(prev *state.State, current []calendar.Event, pollID string, now time.Time, includeRemoved bool, inWindow func(calendar.Event) bool) ([]Change, map[string]state.StoredEvent) {
 	if prev == nil {
 		prev = state.New()
 	}
 
 	next := make(map[string]state.StoredEvent, len(current))
 	changes := make([]Change, 0)
+
+	// A windowed read is not authoritative for events outside its window, so
+	// carry them over. The full read of a sweep replaces the map instead.
+	if inWindow != nil {
+		for id, previous := range prev.Events {
+			if !inWindow(previous.Event) {
+				next[id] = previous
+			}
+		}
+	}
 
 	for _, ev := range current {
 		h := ev.Hash()

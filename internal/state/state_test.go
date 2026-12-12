@@ -59,6 +59,7 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	s := New()
 	s.UpdatedAt = start
 	s.LastPollID = "poll-1"
+	s.LastSweepAt = start.Add(time.Hour)
 	s.Events["1"] = StoredEvent{Event: event, Hash: event.Hash()}
 
 	if err := Save(path, s); err != nil {
@@ -74,6 +75,9 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	}
 	if got.LastPollID != "poll-1" {
 		t.Fatalf("LastPollID = %q, want poll-1", got.LastPollID)
+	}
+	if !got.LastSweepAt.Equal(start.Add(time.Hour)) {
+		t.Fatalf("LastSweepAt = %s, want %s", got.LastSweepAt, start.Add(time.Hour))
 	}
 	if got.Events["1"].Hash != event.Hash() {
 		t.Fatalf("hash mismatch after round trip")

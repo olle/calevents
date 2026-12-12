@@ -30,6 +30,28 @@ func (f fakeReader) Read(context.Context) (calendar.Snapshot, error) {
 	return f.snapshot, f.err
 }
 
+type fakeFullReader struct {
+	fakeReader
+	all      calendar.Snapshot
+	allErr   error
+	swept    chan struct{}
+	allReads int
+}
+
+func (f *fakeFullReader) ReadAll(context.Context) (calendar.Snapshot, error) {
+	f.allReads++
+	if f.swept != nil {
+		select {
+		case f.swept <- struct{}{}:
+		default:
+		}
+	}
+	if f.allErr != nil {
+		return calendar.Snapshot{}, f.allErr
+	}
+	return f.all, nil
+}
+
 type recordingSink struct {
 	calls [][]diff.Change
 	err   error
@@ -233,5 +255,164 @@ func TestPollOnceNilSinkIsNoop(t *testing.T) {
 	}
 	if store.saves != 1 {
 		t.Fatalf("saves = %d, want 1", store.saves)
+	}
+}
+
+func TestNewRequiresFullReaderForSweep(t *testing.T) {
+	_, err := New(Options{
+		Reader:   fakeReader{},
+		Store:    &memStore{},
+		Interval: time.Minute,
+		Sweep:    true,
+	})
+	if err == nil {
+		t.Fatal("expected an error when sweep is enabled without full-read support")
+	}
+}
+
+func TestPollOnceWithSweepRetainsOutOfWindowEvent(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	old := event("old", "old")
+	old.Start = now.Add(-48 * time.Hour)
+	old.End = old.Start.Add(time.Hour)
+	current := event("current", "current")
+	current.Start = now
+	current.End = now.Add(time.Hour)
+
+	prev := state.New()
+	for _, ev := range []calendar.Event{old, current} {
+		prev.Events[ev.ID] = state.StoredEvent{Event: ev, Hash: ev.Hash()}
+	}
+	store := &memStore{state: prev, exists: true}
+	sink := &recordingSink{}
+	full := &fakeFullReader{fakeReader: fakeReader{snapshot: snapshot()}, all: snapshot()}
+	p := newTestPoller(t, full, sink, store, func(o *Options) {
+		o.Sweep = true
+		o.Clock = fakeClock{t: now}
+		o.Lookback = time.Hour
+		o.Lookahead = time.Hour
+		o.IncludeRemoved = true
+	})
+
+	if err := p.PollOnce(context.Background()); err != nil {
+		t.Fatalf("PollOnce: %v", err)
+	}
+	if len(sink.calls) != 1 || len(sink.calls[0]) != 1 || sink.calls[0][0].Event.ID != "current" {
+		t.Fatalf("calls = %+v, want only the in-window event removed", sink.calls)
+	}
+	if _, ok := store.state.Events["old"]; !ok {
+		t.Fatalf("out-of-window event should be retained")
+	}
+}
+
+func TestSweepOnceEmitsOlderUpdate(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	old := event("old", "before")
+	old.Start = now.Add(-48 * time.Hour)
+	old.End = old.Start.Add(time.Hour)
+	updated := old
+	updated.Title = "after"
+
+	prev := state.New()
+	prev.Events[old.ID] = state.StoredEvent{Event: old, Hash: old.Hash()}
+	store := &memStore{state: prev, exists: true}
+	sink := &recordingSink{}
+	full := &fakeFullReader{fakeReader: fakeReader{snapshot: snapshot()}, all: snapshot(updated)}
+	p := newTestPoller(t, full, sink, store, func(o *Options) {
+		o.Sweep = true
+		o.Clock = fakeClock{t: now}
+		o.Lookback = time.Hour
+	})
+
+	if err := p.SweepOnce(context.Background()); err != nil {
+		t.Fatalf("SweepOnce: %v", err)
+	}
+	if len(sink.calls) != 1 || len(sink.calls[0]) != 1 || sink.calls[0][0].Type != diff.Updated {
+		t.Fatalf("calls = %+v, want one updated change", sink.calls)
+	}
+	if got := store.state.Events["old"].Event.Title; got != "after" {
+		t.Fatalf("persisted title = %q, want after", got)
+	}
+}
+
+func TestFirstSweepSuppressesAddedButReportsUpdates(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	current := event("current", "current")
+	current.Start = now
+	current.End = now.Add(time.Hour)
+	currentChanged := current
+	currentChanged.Title = "current changed"
+	old := event("old", "old")
+	old.Start = now.Add(-48 * time.Hour)
+	old.End = old.Start.Add(time.Hour)
+	updated := old
+	updated.Title = "updated"
+
+	store := &memStore{}
+	sink := &recordingSink{}
+	full := &fakeFullReader{
+		fakeReader: fakeReader{snapshot: snapshot(current)},
+		all:        snapshot(currentChanged, old),
+	}
+	p := newTestPoller(t, full, sink, store, func(o *Options) {
+		o.Sweep = true
+		o.Clock = fakeClock{t: now}
+	})
+
+	if err := p.PollOnce(context.Background()); err != nil {
+		t.Fatalf("PollOnce: %v", err)
+	}
+	if err := p.SweepOnce(context.Background()); err != nil {
+		t.Fatalf("first SweepOnce: %v", err)
+	}
+	if len(sink.calls) != 1 || len(sink.calls[0]) != 1 || sink.calls[0][0].Type != diff.Updated {
+		t.Fatalf("calls = %+v, want only the in-window update", sink.calls)
+	}
+	if len(store.state.Events) != 2 {
+		t.Fatalf("persisted %d events, want 2", len(store.state.Events))
+	}
+	if store.state.LastSweepAt.IsZero() {
+		t.Fatalf("expected LastSweepAt to be persisted")
+	}
+
+	full.all = snapshot(currentChanged, updated)
+	if err := p.SweepOnce(context.Background()); err != nil {
+		t.Fatalf("second SweepOnce: %v", err)
+	}
+	if len(sink.calls) != 2 || len(sink.calls[1]) != 1 || sink.calls[1][0].Type != diff.Updated {
+		t.Fatalf("calls = %+v, want one updated change after the baseline sweep", sink.calls)
+	}
+}
+
+func TestRunSchedulesSweeps(t *testing.T) {
+	full := &fakeFullReader{
+		fakeReader: fakeReader{snapshot: snapshot(event("1", "a"))},
+		all:        snapshot(event("1", "a")),
+		swept:      make(chan struct{}, 4),
+	}
+	store := &memStore{}
+	p := newTestPoller(t, full, &recordingSink{}, store, func(o *Options) {
+		o.Sweep = true
+		o.Interval = time.Hour
+		o.SweepInitialDelay = 10 * time.Millisecond
+		o.SweepInterval = 20 * time.Millisecond
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- p.Run(ctx) }()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-full.swept:
+		case <-time.After(2 * time.Second):
+			cancel()
+			<-done
+			t.Fatalf("timed out waiting for sweep %d", i+1)
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
 	}
 }

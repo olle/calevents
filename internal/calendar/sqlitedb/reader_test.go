@@ -126,6 +126,54 @@ func TestRead(t *testing.T) {
 	}
 }
 
+func TestReadAllIgnoresWindow(t *testing.T) {
+	path := newTestDB(t)
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open for update: %v", err)
+	}
+	now := time.Now().UTC()
+	for _, item := range []struct {
+		rowid      int
+		start, end time.Time
+	}{
+		{10, now.Add(-48 * time.Hour), now.Add(-47 * time.Hour)},
+		{11, now.Add(48 * time.Hour), now.Add(49 * time.Hour)},
+	} {
+		if _, err := db.Exec(`UPDATE CalendarItem SET start_date = ?, end_date = ? WHERE ROWID = ?`,
+			goToApple(item.start), goToApple(item.end), item.rowid); err != nil {
+			db.Close()
+			t.Fatalf("update item %d: %v", item.rowid, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+
+	r, err := New(Options{Path: path, Lookback: time.Hour, Lookahead: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer r.Close()
+
+	windowed, err := r.Read(context.Background())
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(windowed.Events) != 0 {
+		t.Fatalf("windowed read returned %d events, want 0", len(windowed.Events))
+	}
+
+	all, err := r.ReadAll(context.Background())
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if len(all.Events) != 2 {
+		t.Fatalf("ReadAll returned %d events, want 2", len(all.Events))
+	}
+}
+
 func TestReadIncludeFilter(t *testing.T) {
 	path := newTestDB(t)
 	r, err := New(Options{Path: path, IncludeCalendars: []string{"Work"}})
