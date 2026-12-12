@@ -376,6 +376,24 @@ CalEvents opens the database read-only and never modifies your calendars.
 
 ## Development
 
+The project pins its Go toolchain with [mise](https://mise.jdx.dev/). Install
+mise once, allow this project's config, and you are done:
+
+```sh
+mise trust         # allow this project's .mise.toml (first time only)
+```
+
+The Go-related `make` targets (`build`, `test`, `vet`, `fmt`) depend on the
+`toolchain` target, which runs `mise install` for the pinned version and then
+invokes Go through `mise exec`. You can also run that step on its own:
+
+```sh
+make toolchain
+```
+
+If mise is not installed, the targets fall back to the `go`/`gofmt` on your
+`PATH`. For direct Go commands, use `mise exec --` (e.g. `mise exec -- go version`).
+
 ```sh
 make help          # list all targets
 make build
