@@ -3,8 +3,18 @@ VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 COMPOSE ?= docker compose
 
+# Use the Go toolchain pinned in .mise.toml when mise is available, so the
+# targets work even if mise is not activated in the current shell.
+ifeq ($(shell command -v mise >/dev/null 2>&1 && echo yes),yes)
+GO    := mise exec -- go
+GOFMT := mise exec -- gofmt
+else
+GO    := go
+GOFMT := gofmt
+endif
+
 .DEFAULT_GOAL := help
-.PHONY: help build run demo up down demo-amqp pubsub-up pubsub-down demo-pubsub kafka-up kafka-down demo-kafka test fmt vet clean
+.PHONY: help toolchain build run demo up down demo-amqp pubsub-up pubsub-down demo-pubsub kafka-up kafka-down demo-kafka test fmt vet clean
 
 help: ## Show available targets
 	@echo "Usage: make <target>"
@@ -12,8 +22,15 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-build: ## Build the calevents binary
-	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/calevents
+toolchain: ## Install the Go toolchain pinned in .mise.toml (when mise is available)
+	@if command -v mise >/dev/null 2>&1; then \
+		mise install --quiet; \
+	else \
+		echo "mise not found; falling back to $(GO) from PATH"; \
+	fi
+
+build: toolchain ## Build the calevents binary
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/calevents
 
 run: build ## Build and run with the local config
 	./$(BINARY)
@@ -51,14 +68,14 @@ kafka-down: ## Stop and remove the Kafka container
 demo-kafka: build kafka-up ## Publish and read back a change via Kafka (self-contained)
 	./scripts/demo-kafka.sh
 
-test: ## Run the test suite
-	go test ./...
+test: toolchain ## Run the test suite
+	$(GO) test ./...
 
-fmt: ## Format Go sources
-	gofmt -w .
+fmt: toolchain ## Format Go sources
+	$(GOFMT) -w .
 
-vet: ## Run go vet
-	go vet ./...
+vet: toolchain ## Run go vet
+	$(GO) vet ./...
 
 clean: ## Remove build artifacts
 	rm -rf bin
